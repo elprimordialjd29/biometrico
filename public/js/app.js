@@ -1,7 +1,7 @@
 import { $, h, show, hour, dayLong, field, form, dialog, confirmBox } from './ui.js';
 import * as db from './db.js';
 import * as face from './face.js';
-import { bestMatch } from './match.js';
+import { advice, bestMatch } from './match.js';
 import { buildShifts, nextAction, orphanOut, startOfDay, fmt } from './hours.js';
 import { checkAccount, checkPin, cleanUser, hashPin, normalizeCode } from './crypto.js';
 import { autoBackup, becomePoint, becomeViewer, download, login, otherPoint, refreshViewer, resolveCode, saveAccount, unsent, upload } from './backup.js';
@@ -10,7 +10,7 @@ import { admin } from './admin.js';
 import { installHelp, offerInstall } from './install.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const WORD = { in: 'Ingreso', out: 'Salida' }, DONE = { in: 'Ingreso registrado', out: 'Salida registrada' };
+const WORD = { in: 'Ingreso', out: 'Salida' }, DONE = { in: 'Ingreso exitoso', out: 'Salida exitosa' };
 let turn = 0; // cambia al salir de la pantalla y detiene la cámara
 let lock;
 const keepAwake = async () => { try { if (!lock || lock.released) lock = await navigator.wakeLock?.request('screen'); } catch {} };
@@ -110,7 +110,13 @@ async function kiosk() {
   tick(); keepAwake();
   let hint;
   const pinButton = () => h('button', { class: 'plain', onclick: () => { stop(); pinScreen(people); } }, 'Marcar con PIN');
-  const say = t => { if (hint && hint.textContent !== t) hint.textContent = t; };
+  const say = t => { if (hint && hint.textContent !== t) { hint.classList.remove('alert'); hint.textContent = t; } };
+  let alertUntil = 0;
+  /** Alerta visible. Cada una dura al menos 1,8 s para que se alcance a leer. */
+  const warn = ([title, text]) => {
+    if (!hint || Date.now() < alertUntil || hint.textContent === title + text) return;
+    alertUntil = Date.now() + 1800; hint.classList.add('alert'); hint.replaceChildren(h('strong', {}, title), h('span', {}, text));
+  };
   // Primero la cara: el PIN solo se ofrece tras FACE_FIRST ms sin reconocer a quien está al frente o a quien pide ayuda.
   const FACE_FIRST = 8000;
   let trying = 0, asked = false, slot, lastFace = Date.now();
@@ -132,7 +138,7 @@ async function kiosk() {
   try { await face.startCamera(video); if (!alive()) return; await face.load(); }
   catch (e) { if (alive()) paused(e instanceof TypeError ? 'No se pudo cargar el reconocimiento. Conéctate a internet e inténtalo de nuevo.' : e.message, 'Reintentar'); return; }
 
-  let who = null, count = 0, unknown = 0, recent = null;
+  let who = null, count = 0, unknown = 0, far = 0, recent = null;
   lastFace = Date.now();
   while (alive()) {
     if (!face.cameraOn()) return paused('La cámara se detuvo.', 'Encender cámara');
@@ -140,12 +146,16 @@ async function kiosk() {
     if (!alive()) return;
     if (r !== 'none') lastFace = Date.now();
     if (typeof r === 'string') {
-      who = null; count = 0; unknown = 0; fill(0);
-      say({ none: 'Acércate y mira la cámara', many: 'Una sola persona a la vez', far: 'Acércate un poco más' }[r]);
+      who = null; count = 0; if (Date.now() - lastFace > 1500) unknown = 0; fill(0);
+      far = r === 'far' ? far + 1 : 0;
+      if (r === 'many') warn(['Una sola persona a la vez', 'Los demás, un paso atrás.']);
+      else if (far > 2) warn(['Acércate a la cámara', 'Tu cara se ve muy pequeña.']);
+      else if (r === 'none' && face.light(video) < 30) warn(['Falta luz', 'La cámara no alcanza a ver.']);
+      else if (Date.now() > alertUntil) say('Acércate y mira la cámara');
       if (Date.now() - lastFace > 120000) return paused('Cámara en pausa.', 'Marcar ingreso o salida');
     } else {
       const m = bestMatch(r.descriptor, people);
-      if (!m) { count = 0; who = null; fill(0); trying ||= Date.now(); say(++unknown > 5 ? 'No te reconozco todavía. Busca más luz y mira de frente.' : 'Mira de frente a la cámara'); }
+      if (!m) { count = 0; who = null; fill(0); trying ||= Date.now(); if (++unknown > 3) warn(advice(r, unknown)); else if (Date.now() > alertUntil) say('Mira de frente a la cámara'); }
       else if (recent && recent.id === m.employee.id && Date.now() < recent.until) { say(`Listo, ${m.employee.name}`); fill(0); }
       else {
         unknown = 0; count = who === m.employee.id ? count + 1 : 1; who = m.employee.id; fill(count * 28); say('Reconociendo');
@@ -203,7 +213,7 @@ function ask(e, method, src, panel, alive) {
           if (today.length) extra = `Hoy llevas ${fmt(today.reduce((n, s) => n + s.ms, 0))} horas`;
         }
         const board = document.querySelector('.board'); if (board) fillBoard(board);
-        message(panel, `${DONE[type]} a las ${hour(at)}`, `${e.name}${extra ? `. ${extra}` : ''}`, type);
+        message(panel, DONE[type], `${e.name}, ${hour(at)}${extra ? `. ${extra}` : ''}`, type);
         setTimeout(() => ok(true), 3500);
       } catch { message(panel, 'No se guardó la marcación', 'Revisa si el equipo tiene espacio libre y vuelve a intentar.'); setTimeout(() => ok(false), 5000); }
     };

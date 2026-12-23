@@ -1,5 +1,5 @@
 // Guarda la app completa para usarla sin internet. Cambia VERSION en cada publicación.
-const VERSION = 'v5';
+const VERSION = 'v6';
 const FILES = ['/', '/app.css', '/manifest.webmanifest', '/icons/180.png', '/icons/192.png', '/icons/512.png',
   ...['app', 'admin', 'backup', 'crypto', 'db', 'face', 'hours', 'install', 'link', 'match', 'ui', 'xlsx'].map(f => `/js/${f}.js`),
   '/vendor/face-api.esm.js', ...['tiny_face_detector', 'face_landmark_68', 'face_recognition'].flatMap(m => [`/vendor/models/${m}_model.bin`, `/vendor/models/${m}_model-weights_manifest.json`]),

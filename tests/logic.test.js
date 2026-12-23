@@ -22,3 +22,6 @@ test('servidor de copias',async()=>{const m=new Map(),store={count:async()=>m.si
  assert.equal((await go('PUT',id(MAX_BACKUPS+1),Buffer.from('a'))).status,403);assert.equal((await go('PUT',id(1),Buffer.from('b'))).status,200);
  assert.equal((await go('GET',id(1))).body.toString(),'b');assert.equal((await go('PUT',id(1),Buffer.alloc(MAX_BYTES+1))).status,413);
  assert.equal((await go('PUT',id(1),Buffer.alloc(0))).status,400);assert.equal((await go('DELETE',id(1))).status,405)});
+import {advice} from '../public/js/match.js';
+test('alertas: dice qué corregir',()=>{const ok={light:120,turned:false,size:.4},t=(o,n=4)=>advice({...ok,...o},n)[0];
+ assert.equal(t({light:20}),'Falta luz');assert.equal(t({turned:true}),'Mira de frente');assert.equal(t({size:.17}),'Acércate a la cámara');assert.equal(t({}),'Mueve la cara despacio');assert.equal(t({},9),'Quítate la gorra o el tapabocas')});

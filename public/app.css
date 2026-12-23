@@ -41,7 +41,8 @@ input:not([type=checkbox]),select{width:100%;min-height:50px;padding:.5rem .8rem
 .name{overflow-wrap:anywhere}.marks{display:grid;gap:.75rem;margin:1rem 0 .5rem}
 .mark{min-height:76px;font-size:1.5rem;font-weight:700;color:var(--white)}.mark.in{background:var(--moss)}.mark.out{background:var(--plum)}
 .mark.second{min-height:52px;font-size:1.05rem;background:none;border:1.5px solid;color:var(--iris)}
-.done{background:var(--iris);color:var(--white);border-radius:16px;padding:1.75rem 1.25rem}.done.in{background:var(--moss)}.done.out{background:var(--plum)}
+.done{background:var(--iris);color:var(--white);border-radius:16px;padding:1.75rem 1.25rem}.hint.alert{display:block;background:var(--white);border-left:8px solid var(--amber);border-radius:12px;padding:.9rem 1.1rem;text-align:left}.hint.alert strong{display:block;font-size:1.35em;line-height:1.2}.hint.alert span{font-size:.95rem;color:var(--soft)}
+.done h1::before{content:'✓ '}.done:not(.in,.out) h1::before{content:none}.done.in{background:var(--moss)}.done.out{background:var(--plum)}
 .tiny{width:96px;height:96px;object-fit:cover;border-radius:24%;transform:scaleX(-1);margin-top:1rem}
 
 .rule{color:var(--soft)}

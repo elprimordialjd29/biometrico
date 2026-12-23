@@ -25,7 +25,16 @@ export async function startCamera(video) {
 export function stopCamera() { stream?.getTracks().forEach(t => t.stop()); stream = null; }
 export const cameraOn = () => !!stream?.active && stream.getVideoTracks()[0]?.readyState === 'live';
 
-/** 'none' | 'many' | 'far' | {descriptor, box} */
+let probe;
+/** Luz promedio de una zona del video, de 0 a 255. */
+export function light(video, b = { x: 0, y: 0, width: video.videoWidth, height: video.videoHeight }) {
+  probe ??= Object.assign(document.createElement('canvas'), { width: 16, height: 16 }).getContext('2d', { willReadFrequently: true });
+  probe.drawImage(video, b.x, b.y, b.width, b.height, 0, 0, 16, 16);
+  const d = probe.getImageData(0, 0, 16, 16).data; let s = 0;
+  for (let i = 0; i < d.length; i += 4) s += d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
+  return s / 256;
+}
+/** 'none' | 'many' | 'far' | {descriptor, box, size, turned, light} */
 export async function read(video) {
   if (video.readyState < 2) return 'none';
   const found = await api.detectAllFaces(video, new api.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.55 })).withFaceLandmarks().withFaceDescriptors();
@@ -34,7 +43,9 @@ export async function read(video) {
   found.sort((a, b) => w(b) - w(a));
   if (found[1] && w(found[1]) > w(found[0]) * 0.65) return 'many';
   if (w(found[0]) < video.videoWidth * 0.14) return 'far';
-  return { descriptor: Array.from(found[0].descriptor), box: found[0].detection.box };
+  const box = found[0].detection.box, p = found[0].landmarks.positions;
+  const left = Math.abs(p[30].x - p[0].x), right = Math.abs(p[16].x - p[30].x); // nariz a cada lado de la cara
+  return { descriptor: Array.from(found[0].descriptor), box, size: box.width / video.videoWidth, turned: Math.min(left, right) / Math.max(left, right, 1) < 0.4, light: light(video, box) };
 }
 export function snap(video, size = 200) {
   if (!cameraOn() || !video.videoWidth) return undefined;
