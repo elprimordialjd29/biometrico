@@ -159,16 +159,22 @@ async function kiosk() {
     } else {
       const m = bestMatch(r.descriptor, people);
       if (!m) { count = 0; who = null; fill(0); trying ||= Date.now(); if (++unknown > 3) warn(advice(r, unknown)); else if (Date.now() > alertUntil) say('Mira de frente a la cámara'); }
-      else if (recent && recent.id === m.employee.id && Date.now() < recent.until) { say(`Listo, ${m.employee.name}`); fill(0); }
+      else if (recent && recent.id === m.employee.id && Date.now() < recent.until) {
+        say(`Listo, ${m.employee.name}`); fill(0); trying = 0;
+        if (!slot.querySelector('.again')) slot.replaceChildren(h('button', { class: 'plain again', onclick: () => { recent = null; } }, recent.next === 'out' ? 'Marcar salida' : 'Marcar ingreso'));
+      }
       else {
         unknown = 0; count = who === m.employee.id ? count + 1 : 1; who = m.employee.id; fill(count * 28); say('Reconociendo');
         if (count >= 3) {
           const done = await ask(m.employee, 'face', face.snap(video), panel, alive);
           if (!alive()) return;
-          recent = { id: who, until: Date.now() + (done ? 15000 : 4000) }; who = null; count = 0; lastFace = Date.now(); idle();
+          const next = nextAction(await db.punchesOf(m.employee.id), Date.now());
+          if (!alive()) return;
+          recent = { id: who, next, until: Date.now() + (done ? 15000 : 4000) }; who = null; count = 0; lastFace = Date.now(); idle();
         }
       }
     }
+    if (hint && slot.querySelector('.again') && (!recent || Date.now() > recent.until)) help();
     if (hint) offerPin();
     await sleep(220);
   }
@@ -205,7 +211,7 @@ function ask(e, method, src, panel, alive) {
       const from = ev.currentTarget;
       clearTimeout(timer); panel.querySelectorAll('button').forEach(b => { b.disabled = true; });
       const at = Date.now();
-      if (last && Math.abs(at - last.at) < 60000) { message(panel, 'Ya quedó registrado', `${WORD[last.type]} a las ${hour(last.at)}`); return setTimeout(() => ok(true), 3000); }
+      if (last && last.type === type && Math.abs(at - last.at) < 60000) { /* repetida; la contraria sí se guarda */ message(panel, 'Ya quedó registrado', `${WORD[last.type]} a las ${hour(last.at)}`); return setTimeout(() => ok(true), 3000); }
       const why = [];
       if (method === 'pin') why.push('Marcó con PIN');
       if (orphanOut(await db.punchesOf(e.id), { employeeId: e.id, type, at })) {
