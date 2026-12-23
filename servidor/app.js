@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { handle, MAX_BYTES } from '../lib/backup-core.js';
+import { createLinks } from '../lib/link-core.js';
 
 const root = new URL('../public/', import.meta.url).pathname, port = process.env.PORT ?? 3850, host = process.env.HOST ?? '127.0.0.1', dir = process.env.DATA_DIR;
 if (!dir) { console.error('Falta DATA_DIR'); process.exit(1); }
@@ -25,6 +26,7 @@ const store = {
     for (const f of await readdir(dir)) if (f.endsWith('.dia') && f.slice(65, 75) < limit) await unlink(join(dir, f)).catch(() => {});
   },
 };
+const links = createLinks({ known: store.has });
 async function read(req) {
   const chunks = []; let n = 0;
   for await (const c of req) { n += c.length; if (n <= MAX_BYTES) chunks.push(c); }
@@ -37,6 +39,10 @@ createServer(async (req, res) => {
     if (path === '/api/backup') {
       const r = await handle({ method: req.method, id: req.headers['x-copia'], body: await read(req) }, store);
       return res.writeHead(r.status, { 'content-type': r.type, 'cache-control': 'no-store' }).end(r.body);
+    }
+    if (path === '/api/enlace') {
+      const r = await links({ method: req.method, id: req.headers['x-enlace'], owner: req.headers['x-copia'], body: await read(req) });
+      return res.writeHead(r.status, { 'content-type': r.type, 'cache-control': 'no-store' }).end(req.method === 'HEAD' ? undefined : r.body);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end();
     const f = normalize(path === '/' ? '/index.html' : path), data = f.includes('\0') ? null : await readFile(join(root, f)).catch(() => null);

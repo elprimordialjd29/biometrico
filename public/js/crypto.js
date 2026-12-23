@@ -31,3 +31,6 @@ export async function unseal(bytes, code) {
   const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, await key(code), bytes.slice(12));
   return JSON.parse(new TextDecoder().decode(await pipe(new Uint8Array(plain), new DecompressionStream('gzip'))));
 }
+
+export const newLink = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, '0');
+export const linkId = async digits => hex(await derive('enlace', digits));

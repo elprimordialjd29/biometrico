@@ -23,6 +23,8 @@ input:not([type=checkbox]),select{width:100%;min-height:50px;padding:.5rem .8rem
 .error{color:var(--plum);font-weight:700}
 .code{font:700 1.35rem/1.6 Atkinson,monospace;letter-spacing:.04em;background:var(--white);padding:1rem;border-radius:8px;text-align:center;user-select:all}
 
+.digits{font:600 clamp(2.6rem,14vw,4rem)/1.1 Josefin,system-ui,sans-serif;text-align:center;background:var(--white);border-radius:12px;padding:1.4rem .5rem 1rem;margin:1rem 0 .25rem}.left{text-align:center;color:var(--soft)}.addr{display:block;overflow-wrap:anywhere}dialog ol{padding-left:1.3rem;margin:.5rem 0}dialog li+li{margin-top:.5rem}
+
 /* Marcar: la cámara es un frasco que se llena al reconocer */
 .kiosk{min-height:100dvh;display:grid;grid-template-rows:auto auto 1fr;justify-items:center;padding:.75rem 1.25rem 1.5rem}
 .kiosk header{width:100%;display:flex;justify-content:space-between;align-items:center}.kiosk header .quiet{margin-right:-1.1rem}

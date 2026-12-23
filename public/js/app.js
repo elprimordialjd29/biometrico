@@ -4,7 +4,8 @@ import * as face from './face.js';
 import { bestMatch } from './match.js';
 import { buildShifts, nextAction, orphanOut, startOfDay, fmt } from './hours.js';
 import { checkPin, hashPin, normalizeCode } from './crypto.js';
-import { autoBackup, download, refreshViewer } from './backup.js';
+import { autoBackup, download, refreshViewer, resolveCode } from './backup.js';
+import { showLink } from './link.js';
 import { admin } from './admin.js';
 import { installHelp, offerInstall } from './install.js';
 
@@ -48,25 +49,22 @@ function create() {
     if (!shop.value.trim()) throw new Error('Escribe el nombre de la perfumería.');
     const key = await readKey(a, b);
     navigator.storage?.persist?.();
-    showCode(await db.setup({ shop: shop.value.trim(), admin: key }));
+    await db.setup({ shop: shop.value.trim(), admin: key }); autoBackup(); connectPhone();
   }, [h('button', { type: 'button', class: 'plain', onclick: welcome }, 'Atrás')])));
 }
-function showCode(code) {
-  const ok = h('input', { type: 'checkbox' });
-  show(h('section', { class: 'sheet' }, h('h1', {}, 'Guarda este código'),
-    h('p', { class: 'lead' }, 'Sirve para recuperar todo si el equipo se pierde, para cambiar la clave si la olvidas y para ver las horas desde otro equipo. Escríbelo en papel y no lo compartas.'),
-    h('p', { class: 'code' }, code),
-    form([h('label', { class: 'check' }, ok, h('span', {}, 'Ya lo guardé fuera de este equipo'))], 'Terminar', async () => {
-      if (!ok.checked) throw new Error('Guarda el código y marca la casilla para continuar.');
-      autoBackup(); await openAdmin('empleados');
-    })));
+function connectPhone() {
+  show(h('section', { class: 'sheet' }, h('h1', {}, 'Conecta tu celular'),
+    h('p', { class: 'lead' }, 'Verás las horas desde el celular, y será tu respaldo: si este equipo se daña, con él recuperas todo.'),
+    h('div', { class: 'stack' },
+      h('button', { class: 'main', onclick: async () => { if (await showLink()) openAdmin('empleados'); } }, 'Mostrar clave dinámica'),
+      h('button', { class: 'plain', onclick: () => openAdmin('empleados') }, 'Lo hago después'))));
 }
 function recover(role) {
-  const code = h('input', { autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, placeholder: 'XXXX-XXXX-XXXX-XXXX-XXXX' });
+  const code = h('input', { autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, placeholder: '123 456' });
   show(h('section', { class: 'sheet' }, h('h1', {}, role === 'viewer' ? 'Ver las horas aquí' : 'Pasar la tienda aquí'),
     h('p', { class: 'lead' }, role === 'viewer' ? 'Este equipo mostrará las horas, pero no podrá marcar ni corregir.' : 'Desde ahora se marca solo en este equipo. Deja de usar el anterior para que las copias no se mezclen.'),
-    form([field('Código de recuperación', code)], role === 'viewer' ? 'Ver las horas' : 'Recuperar datos', async () => {
-      await db.restore(await download(code.value), code.value, role);
+    form([field('Clave dinámica', code, 'Son 6 números. En el equipo que ya funciona: Administrar, Ajustes, Mostrar clave dinámica. En un celular conectado, está en la pantalla de la clave.')], role === 'viewer' ? 'Ver las horas' : 'Recuperar datos', async () => {
+      const full = await resolveCode(code.value); await db.restore(await download(full), full, role);
       navigator.storage?.persist?.(); start();
     }, [h('button', { type: 'button', class: 'plain', onclick: welcome }, 'Atrás')])));
 }
@@ -212,7 +210,7 @@ async function openAdmin(tab) {
     show(h('section', { class: 'sheet' }, h('h1', {}, 'Administrar'), form([field('Clave de administrador', key)], 'Entrar', async () => {
       await guarded('admin', key.value, await db.getSetting('admin'), 'La clave no es correcta.'); openAdmin(viewer ? 'horas' : 'hoy');
     }, viewer ? [] : [h('button', { type: 'button', class: 'plain', onclick: () => kiosk() }, 'Volver')]),
-    !viewer && h('button', { class: 'quiet', onclick: forgot }, 'Olvidé la clave')));
+    viewer ? h('button', { class: 'quiet', onclick: () => showLink() }, 'Mostrar clave dinámica') : h('button', { class: 'quiet', onclick: forgot }, 'Olvidé la clave')));
     key.focus();
     if (!viewer) setTimeout(() => { if (me === turn) kiosk(); }, 90000);
     return;
@@ -229,8 +227,8 @@ async function changeKey() {
 function forgot() {
   turn++;
   const code = h('input', { autocomplete: 'off', autocapitalize: 'characters' });
-  show(h('section', { class: 'sheet' }, h('h1', {}, 'Recuperar acceso'), form([field('Código de recuperación', code, 'Es el que guardaste al configurar la tienda.')], 'Continuar', async () => {
-    if (normalizeCode(code.value) !== normalizeCode(await db.getSetting('code'))) throw new Error('El código no es correcto.');
+  show(h('section', { class: 'sheet' }, h('h1', {}, 'Recuperar acceso'), form([field('Clave dinámica', code, 'Son 6 números. En tu celular conectado, abre la app y toca Mostrar clave dinámica.')], 'Continuar', async () => {
+    if (normalizeCode(await resolveCode(code.value)) !== normalizeCode(await db.getSetting('code'))) throw new Error('El código no es correcto.');
     if (await changeKey()) openAdmin();
   }, [h('button', { type: 'button', class: 'plain', onclick: () => openAdmin() }, 'Atrás')])));
 }

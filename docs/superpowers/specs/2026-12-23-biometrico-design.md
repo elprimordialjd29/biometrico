@@ -8,6 +8,8 @@ clave de administrador; reporte para Excel; funciona sin internet; copia en lín
 
 **Agregado por el usuario:** no se registra una salida sin un ingreso abierto (tampoco el administrador); la pantalla de marcar muestra los ingresos y salidas del día.
 
+**Agregado por el usuario:** los equipos se conectan con una clave dinámica de 6 números (5 minutos, un solo uso, 10 intentos fallidos la anulan). Solo funciona en el servidor propio. El código de 20 caracteres queda como respaldo opcional en Ajustes.
+
 **No incluye:** sueldos, recargos ni horas extra.
 
 ## Enfoques

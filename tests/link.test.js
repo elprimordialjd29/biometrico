@@ -1,0 +1,8 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {createLinks,TTL} from '../lib/link-core.js';import {newLink,linkId} from '../public/js/crypto.js';
+const A='a'.repeat(64),id=i=>String(i).padStart(64,'0'),body=Buffer.from('x');
+const make=()=>{let t=0;const l=createLinks({known:async c=>c===A,now:()=>t});return{go:(method,i,o={})=>l({method,id:id(i),owner:A,body,...o}).then(r=>r.status),tick:ms=>{t+=ms},raw:l}};
+test('clave dinámica: una sola vez',async()=>{const l=make();assert.equal(await l.go('PUT',1),200);assert.equal(await l.go('HEAD',1),200);assert.equal(await l.go('GET',1),200);assert.equal(await l.go('GET',1),404);assert.equal(await l.go('HEAD',1),404)});
+test('clave dinámica: vence',async()=>{const l=make();await l.go('PUT',1);l.tick(TTL+1);assert.equal(await l.go('GET',1),404)});
+test('clave dinámica: solo la crea una tienda existente, y una nueva anula la anterior',async()=>{const l=make();assert.equal(await l.go('PUT',1,{owner:'b'.repeat(64)}),403);assert.equal(await l.go('PUT',1,{owner:undefined}),403);assert.equal(await l.go('HEAD',1,{owner:undefined}),403);await l.go('PUT',1);await l.go('PUT',2);assert.equal(await l.go('GET',1),404);assert.equal(await l.go('GET',2),200);assert.equal(await l.go('PUT',1,{body:Buffer.alloc(5000)}),413)});
+test('clave dinámica: adivinar bloquea y anula',async()=>{const l=make();await l.go('PUT',1);for(let i=10;i<20;i++)assert.equal(await l.go('GET',i),404);assert.equal(await l.go('GET',1),429);l.tick(TTL+1);assert.equal(await l.go('GET',1),404);await l.go('PUT',1);assert.equal(await l.go('GET',1),200)});
+test('clave dinámica: formato',async()=>{for(let i=0;i<50;i++)assert.match(newLink(),/^\d{6}$/);assert.match(await linkId('012345'),/^[a-f0-9]{64}$/)});

@@ -1,7 +1,7 @@
 // Guarda la app completa para usarla sin internet. Cambia VERSION en cada publicación.
-const VERSION = 'v2';
+const VERSION = 'v3';
 const FILES = ['/', '/app.css', '/manifest.webmanifest', '/icons/180.png', '/icons/192.png', '/icons/512.png',
-  ...['app', 'admin', 'backup', 'crypto', 'db', 'face', 'hours', 'install', 'match', 'ui', 'xlsx'].map(f => `/js/${f}.js`),
+  ...['app', 'admin', 'backup', 'crypto', 'db', 'face', 'hours', 'install', 'link', 'match', 'ui', 'xlsx'].map(f => `/js/${f}.js`),
   '/vendor/face-api.esm.js', ...['tiny_face_detector', 'face_landmark_68', 'face_recognition'].flatMap(m => [`/vendor/models/${m}_model.bin`, `/vendor/models/${m}_model-weights_manifest.json`]),
   ...['josefin-sans-latin-400', 'josefin-sans-latin-600', 'atkinson-hyperlegible-latin-400', 'atkinson-hyperlegible-latin-700'].map(f => `/fonts/${f}-normal.woff2`)];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
