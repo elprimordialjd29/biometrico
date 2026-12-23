@@ -6,7 +6,7 @@ import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/pro
 import { extname, join, normalize } from 'node:path';
 import { handle, MAX_BYTES } from '../lib/backup-core.js';
 
-const root = new URL('../public/', import.meta.url).pathname, port = process.env.PORT ?? 3850, dir = process.env.DATA_DIR;
+const root = new URL('../public/', import.meta.url).pathname, port = process.env.PORT ?? 3850, host = process.env.HOST ?? '127.0.0.1', dir = process.env.DATA_DIR;
 if (!dir) { console.error('Falta DATA_DIR'); process.exit(1); }
 await mkdir(dir, { recursive: true, mode: 0o700 });
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
@@ -46,4 +46,5 @@ createServer(async (req, res) => {
     if (e instanceof URIError) return res.writeHead(400).end();
     console.error('error', e.code ?? e.name); if (!res.headersSent) res.writeHead(503); res.end();
   }
-}).listen(port, '127.0.0.1', () => console.log(`listo en 127.0.0.1:${port}`));
+}).listen(port, host, () => console.log(`listo en ${host}:${port}`));
+for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => process.exit(0));
