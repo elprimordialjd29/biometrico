@@ -37,6 +37,7 @@ export const employees = async () => (await tx(['employees'], 'readonly', s => w
 export const punches = () => tx(['punches'], 'readonly', s => wait(s('punches').getAll()));
 export const punchesOf = id => tx(['punches'], 'readonly', s => wait(s('punches').index('employee').getAll(id)));
 export const photo = id => tx(['photos'], 'readonly', async s => (await wait(s('photos').get(id)))?.src);
+export const saveLogo = logo => write([], s => { s('settings').put({ logo, at: Date.now() }, 'brand'); });
 export const saveEmployee = e => write(['employees'], s => { s('employees').put({ ...e, updatedAt: Date.now() }); });
 
 export async function addPunch({ employeeId, type, at = Date.now(), method, reason = '', src }) {
@@ -66,12 +67,12 @@ export async function setup({ shop, admin }) {
 }
 export const wipe = () => tx(['employees', 'punches', 'photos', 'settings'], 'readwrite', s => { for (const n of ['employees', 'punches', 'photos', 'settings']) s(n).clear(); });
 export async function snapshot() {
-  const [shop, admin, user, accountAt, es, ps] = await Promise.all([getSetting('shop'), getSetting('admin'), getSetting('user'), getSetting('accountAt'), employees(), punches()]);
-  return { version: 1, savedAt: Date.now(), shop, admin, user, accountAt, employees: es, punches: ps };
+  const [brand, shop, admin, user, accountAt, es, ps] = await Promise.all([getSetting('brand'), getSetting('shop'), getSetting('admin'), getSetting('user'), getSetting('accountAt'), employees(), punches()]);
+  return { version: 1, savedAt: Date.now(), shop, brand, admin, user, accountAt, employees: es, punches: ps };
 }
 /** Une lo que hay en el servidor con lo de este equipo, sin perder lo marcado mientras tanto. */
 export const mergeIn = remote => tx(['employees', 'punches', 'photos', 'settings'], 'readwrite', async s => {
-  const local = { employees: await wait(s('employees').getAll()), punches: await wait(s('punches').getAll()), accountAt: await wait(s('settings').get('accountAt')) };
+  const local = { employees: await wait(s('employees').getAll()), punches: await wait(s('punches').getAll()), accountAt: await wait(s('settings').get('accountAt')), brand: await wait(s('settings').get('brand')) };
   const m = merge(local, remote);
   if (!m.pull) return m;
   for (const e of m.employees) {
@@ -79,6 +80,7 @@ export const mergeIn = remote => tx(['employees', 'punches', 'photos', 'settings
     if (!e.active && local.employees.some(x => x.id === e.id && x.active)) for (const k of await wait(s('punches').index('employee').getAllKeys(e.id))) s('photos').delete(k);
   }
   for (const p of m.punches) s('punches').put(p);
+  if (m.brand === 'remote') s('settings').put(remote.brand, 'brand');
   if (m.account === 'remote') for (const k of ['admin', 'user', 'accountAt']) s('settings').put(remote[k], k);
   return m;
 });
@@ -87,5 +89,5 @@ export const restore = (data, code, role, extra = {}) => tx(['employees', 'punch
   // En solo consulta no se guardan caras ni PIN en el equipo.
   for (const e of data.employees) s('employees').put(role === 'viewer' ? { id: e.id, name: e.name, active: e.active, createdAt: e.createdAt } : e);
   for (const p of data.punches) s('punches').put(p);
-  for (const [k, v] of Object.entries({ shop: data.shop, admin: data.admin, user: data.user, accountAt: data.accountAt, code, role, changes: 0, saved: 0, savedAt: data.savedAt, ...extra })) s('settings').put(v, k);
+  for (const [k, v] of Object.entries({ shop: data.shop, brand: data.brand, admin: data.admin, user: data.user, accountAt: data.accountAt, code, role, changes: 0, saved: 0, savedAt: data.savedAt, ...extra })) s('settings').put(v, k);
 });

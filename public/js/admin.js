@@ -6,6 +6,7 @@ import { buildShifts, orphanOut, period, summarize, fmt, floorMin, startOfDay, H
 import { hashPin } from './crypto.js';
 import { upload, pending } from './backup.js';
 import { workbook } from './xlsx.js';
+import { logo, readLogo } from './brand.js';
 
 
 const WORD = { in: 'Ingreso', out: 'Salida' }, METHOD = { face: 'Cara', pin: 'PIN', manual: 'Administrador' };
@@ -134,7 +135,7 @@ function people({ es }) {
 }
 function employeeForm(e, es) {
   const name = h('input', { maxLength: 60, value: e?.name ?? '', autocomplete: 'off' }), pin = h('input', { type: 'password', inputMode: 'numeric', maxLength: 6, autocomplete: 'new-password' });
-  const agree = h('input', { type: 'checkbox' });
+  const agree = h('input', { type: 'checkbox' }), start = h('input', { type: 'time', value: e?.start ?? '' }), praise = h('input', { type: 'checkbox', checked: !!e?.praiseAt });
   let scan = null, dropFace = false;
   const state = h('p', {}, e?.descriptors?.length ? 'Cara registrada.' : 'Sin cara registrada. Podrá marcar con PIN.');
   const wipe = e?.descriptors?.length ? h('button', { type: 'button', class: 'plain', onclick: () => { scan = null; dropFace = true; state.textContent = 'La cara se borrará al guardar.'; } }, 'Borrar cara') : null;
@@ -144,8 +145,10 @@ function employeeForm(e, es) {
   } }, e?.descriptors?.length ? 'Registrar la cara de nuevo' : 'Registrar cara');
   $('.content').replaceChildren(h('h1', {}, e ? 'Editar empleado' : 'Nuevo empleado'), form([
     field('Nombre completo', name), field(e ? 'PIN nuevo' : 'PIN', pin, e ? 'Déjalo vacío para conservar el actual.' : 'De 4 a 6 números. Que lo escriba el empleado.'),
+    field('Hora de ingreso', start, 'Opcional. Sirve para elegir al más puntual del mes, con 5 minutos de tolerancia.'),
     !e?.consentAt && h('label', { class: 'check' }, agree, h('span', {}, 'Autorizo que la tienda use mi cara y una foto en cada marcación solo para controlar mi asistencia. Puedo negarme y marcar con PIN. Mis datos de cara se borran cuando me retire o cuando lo pida.')),
     state, h('div', { class: 'row start' }, take, wipe),
+    h('label', { class: 'check' }, praise, h('span', {}, 'Opcional: autorizo que mi foto se muestre en la pantalla de la tienda si soy el más puntual.')),
   ], 'Guardar empleado', async () => {
     const n = name.value.trim().replace(/\s+/g, ' ');
     if (!n) throw new Error('Escribe el nombre.');
@@ -154,6 +157,7 @@ function employeeForm(e, es) {
     const next = { ...(e ?? { id: crypto.randomUUID(), active: true, createdAt: Date.now() }), name: n };
     if (pin.value) next.pin = await hashPin(pin.value);
     if (scan) Object.assign(next, scan, { consentAt: e?.consentAt ?? Date.now() });
+    next.start = start.value; next.praiseAt = praise.checked ? e?.praiseAt ?? Date.now() : 0;
     if (dropFace) { delete next.descriptors; delete next.photo; delete next.consentAt; }
     await db.saveEmployee(next); refresh();
   }, [h('button', { type: 'button', class: 'plain', onclick: refresh }, 'Cancelar'),
@@ -196,7 +200,14 @@ function enroll(others) {
 async function settings({ savedAt, user }) {
   const status = h('p', {}, await pending() ? `Hay cambios sin copiar. ${savedAt ? `Última copia: ${dayLong(savedAt)}, ${hour(savedAt)}.` : 'Aún no hay ninguna copia en línea.'}` : `Todo está copiado. Última copia: ${dayLong(savedAt)}, ${hour(savedAt)}.`);
   const code = h('p', { class: 'code', hidden: true }, await db.getSetting('code'));
-  return [h('h1', {}, 'Ajustes'), h('h2', {}, 'Copia en línea'), status, h('p', {}, 'Va cifrada y no incluye las fotos de las marcaciones, que se borran a los 60 días.'),
+  const mark = await logo('logo big'), logoErr = h('p', { class: 'error', role: 'alert', hidden: true });
+  const file = h('input', { type: 'file', accept: 'image/*', class: 'file', 'aria-label': 'Elegir logo', onchange: async () => {
+    if (!file.files[0]) return; logoErr.hidden = true;
+    try { await db.saveLogo(await readLogo(file.files[0])); refresh(); } catch (e) { logoErr.textContent = e.message; logoErr.hidden = false; file.value = ''; }
+  } });
+  return [h('h1', {}, 'Ajustes'), h('h2', {}, 'Logo de la tienda'), mark ?? h('p', {}, 'Se verá en la pantalla donde marcan los empleados.'), file,
+    h('div', { class: 'row start' }, h('button', { class: 'plain', onclick: () => file.click() }, mark ? 'Cambiar logo' : 'Subir logo'), mark && h('button', { class: 'quiet', onclick: async () => { await db.saveLogo(''); refresh(); } }, 'Quitar logo')), logoErr,
+    h('h2', {}, 'Copia en línea'), status, h('p', {}, 'Va cifrada y no incluye las fotos de las marcaciones, que se borran a los 60 días.'),
     h('button', { class: 'plain', onclick: async ev => { ev.target.disabled = true; if (await upload()) refresh(); else { status.textContent = 'No se pudo copiar. Revisa la conexión a internet. Los datos siguen guardados en este equipo.'; ev.target.disabled = false; } } }, 'Copiar ahora'),
     h('h2', {}, 'Usuario y clave'), h('p', {}, user ? `Tu usuario es ${user}. Con él entras desde cualquier equipo.` : 'Aún no tienes usuario. Créalo para entrar desde otros equipos.'), h('button', { class: 'plain', onclick: ctx.account }, user ? 'Cambiar usuario o clave' : 'Crear usuario y clave'),
     h('h2', {}, 'Tipo de equipo'), h('p', {}, 'Registrado como equipo de usuarios y administrador.'), h('button', { class: 'plain', onclick: ctx.change }, 'Cambiar tipo de equipo'),

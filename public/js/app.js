@@ -2,10 +2,11 @@ import { $, h, show, hour, dayLong, field, form, dialog, confirmBox } from './ui
 import * as db from './db.js';
 import * as face from './face.js';
 import { advice, bestMatch } from './match.js';
-import { buildShifts, nextAction, orphanOut, startOfDay, fmt } from './hours.js';
+import { buildShifts, mostPunctual, nextAction, orphanOut, startOfDay, fmt } from './hours.js';
 import { checkAccount, checkPin, cleanUser, hashPin, normalizeCode } from './crypto.js';
 import { autoBackup, becomePoint, becomeViewer, download, login, refreshViewer, resolveCode, saveAccount, upload } from './backup.js';
 import { showLink } from './link.js';
+import { logo } from './brand.js';
 import { admin } from './admin.js';
 import { installHelp, offerInstall } from './install.js';
 
@@ -60,7 +61,7 @@ async function choose() {
     const all = [...document.querySelectorAll('.choice')]; all.forEach(x => { x.disabled = true; }); err.hidden = true;
     try { await go(); } catch (e) { err.textContent = e.message; err.hidden = false; } finally { all.forEach(x => { x.disabled = false; }); }
   } }, h('strong', {}, title), h('span', {}, text), id === now && h('em', {}, 'Así está registrado ahora'));
-  show(h('section', { class: 'sheet' }, h('h1', {}, 'Registrar este equipo'), h('p', { class: 'lead' }, `${await db.getSetting('shop')}. Elige para qué se va a usar.`),
+  show(h('section', { class: 'sheet' }, await logo(), h('h1', {}, 'Registrar este equipo'), h('p', { class: 'lead' }, `${await db.getSetting('shop')}. Elige para qué se va a usar.`),
     h('div', { class: 'stack' },
       pick('users', 'Equipo de usuarios', 'Los empleados marcan ingreso y salida. No se puede administrar.', () => toPoint('users')),
       pick('admin', 'Equipo de administrador', 'Tú consultas las horas y descargas el Excel. Aquí no se marca.', async () => {
@@ -80,10 +81,10 @@ async function toPoint(mode) {
 async function signOut() { await db.wipe(); welcome(); }
 /** Llegaron datos de otro equipo: actualiza la pantalla de marcar si nadie la está usando. */
 let team = '';
-const signature = es => JSON.stringify(es.filter(e => e.active).map(e => [e.id, e.name, e.updatedAt]));
+const signature = async es => JSON.stringify([(await db.getSetting('brand'))?.at, es.filter(e => e.active).map(e => [e.id, e.name, e.updatedAt])]);
 addEventListener('sincronizado', async () => {
   const board = $('.board'); if (!board) return;
-  if (signature(await db.employees()) !== team && !$('.name, .done, dialog')) kiosk(); else fillBoard(board);
+  if (await signature(await db.employees()) !== team && !$('.name, .done, dialog')) kiosk(); else fillBoard(board);
 });
 
 // ---------- Marcar ----------
@@ -94,10 +95,11 @@ async function kiosk() {
   const panel = h('div', { class: 'panel', 'aria-live': 'polite' }), clock = h('p', { class: 'clock' }), date = h('p', { class: 'date' }), board = h('section', { class: 'board', 'aria-label': 'Ingresos y salidas de hoy' });
   const fill = n => liquid.style.setProperty('height', `${n}%`);
   const shop = await db.getSetting('shop'), people = (await db.employees()).filter(e => e.active), users = await db.getSetting('mode') === 'users';
+  const mark = await logo(), sign = await signature(people);
   if (!alive()) return;
-  team = signature(people);
+  team = sign;
   show(h('section', { class: 'kiosk' },
-    h('header', {}, h('strong', {}, shop), h('button', { class: 'quiet', onclick: () => { stop(); openAdmin(); } }, users ? 'Tipo de equipo' : 'Administrar')),
+    h('header', {}, h('div', { class: 'shop' }, mark, h('strong', {}, shop)), h('button', { class: 'quiet', onclick: () => { stop(); openAdmin(); } }, users ? 'Tipo de equipo' : 'Administrar')),
     h('div', { class: 'flacon' }, h('div', { class: 'cap' }), h('div', { class: 'neck' }), bottle),
     h('div', { class: 'side' }, clock, date, panel, board)));
   let minute;
@@ -173,13 +175,20 @@ async function kiosk() {
 /** Ingresos y salidas de hoy, más los turnos de anoche que siguen abiertos. */
 async function fillBoard(board) {
   const [es, ps] = [await db.employees(), await db.punches()], now = Date.now(), day = startOfDay(now);
-  const rows = buildShifts(ps, now).filter(s => s.day >= day || s.status === 'open').reverse();
+  const shifts = buildShifts(ps, now), best = mostPunctual(shifts, es, now);
+  const rows = shifts.filter(s => s.day >= day || s.status === 'open').reverse();
   const cell = p => h('td', {}, p ? hour(p.at) : '');
   board.replaceChildren(h('h2', {}, 'Ingresos y salidas de hoy'), rows.length
     ? h('table', {}, h('thead', {}, h('tr', {}, ['Empleado', 'Ingreso', 'Salida', 'Horas'].map(t => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, rows.map(s => h('tr', {}, h('th', { scope: 'row' }, es.find(e => e.id === s.employeeId)?.name ?? ''), cell(s.in),
         s.status === 'open' ? h('td', { class: 'now' }, 'Trabajando') : cell(s.out), h('td', {}, s.status.startsWith('missing') ? 'Incompleto' : fmt(s.ms))))))
-    : h('p', { class: 'empty' }, 'Nadie ha marcado hoy.'));
+    : h('p', { class: 'empty' }, 'Nadie ha marcado hoy.'), best ? award(best) : '');
+}
+const monthName = new Intl.DateTimeFormat('es', { month: 'long' });
+/** El más puntual del mes. La foto solo sale si la persona lo autorizó. */
+function award({ employee: e, onTime, days, month }) {
+  return h('figure', { class: 'award' }, e.praiseAt && e.photo ? h('img', { src: e.photo, alt: '' }) : h('span', { class: 'initial', 'aria-hidden': 'true' }, e.name[0].toUpperCase()),
+    h('figcaption', {}, h('span', {}, `Más puntual de ${monthName.format(month)}`), h('strong', {}, e.name), h('span', {}, `A tiempo ${onTime} de ${days} días`)));
 }
 function stop() { turn++; face.stopCamera(); }
 
@@ -248,8 +257,8 @@ async function openAdmin(tab) {
   if (users && tab) return choose(); // en un equipo de usuarios no se administra
   if (!tab) {
     const me = ++turn;
-    const key = keyInput();
-    show(h('section', { class: 'sheet' }, h('h1', {}, users ? 'Tipo de equipo' : 'Administrar'), form([field('Clave de administrador', key)], 'Entrar', async () => {
+    const key = keyInput(), mark = await logo();
+    show(h('section', { class: 'sheet' }, mark, h('h1', {}, users ? 'Tipo de equipo' : 'Administrar'), form([field('Clave de administrador', key)], 'Entrar', async () => {
       await adminKey(key.value); openAdmin(viewer ? 'horas' : 'hoy');
     }, viewer ? [] : [h('button', { type: 'button', class: 'plain', onclick: () => kiosk() }, 'Volver')]),
     h('button', { class: 'quiet', onclick: viewer ? () => showLink() : forgot }, 'Olvidé la clave'), viewer && h('button', { class: 'quiet', onclick: signOut }, 'Salir de esta cuenta')));

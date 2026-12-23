@@ -23,7 +23,8 @@ const differs = (from, to) => { const m = new Map(from.map(x => [x.id, J(x)])); 
 export function merge(local, remote) {
   const employees = join(local.employees, remote.employees, oneEmployee), punches = join(local.punches, remote.punches, onePunch);
   const l = local.accountAt ?? 0, r = remote.accountAt ?? 0;
-  return { employees, punches, account: r > l ? 'remote' : 'local',
-    push: l > r || differs(remote.employees, employees) || differs(remote.punches, punches),
-    pull: r > l || differs(local.employees, employees) || differs(local.punches, punches) };
+  const lb = local.brand?.at ?? 0, rb = remote.brand?.at ?? 0;
+  return { employees, punches, brand: rb > lb ? 'remote' : 'local', account: r > l ? 'remote' : 'local',
+    push: l > r || lb > rb || differs(remote.employees, employees) || differs(remote.punches, punches),
+    pull: r > l || rb > lb || differs(local.employees, employees) || differs(local.punches, punches) };
 }

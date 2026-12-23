@@ -48,6 +48,8 @@ input:not([type=checkbox]),select{width:100%;min-height:50px;padding:.5rem .8rem
 .rule{color:var(--soft)}
 .board{margin-top:1.25rem;text-align:left}.board h2{margin:0 0 .5rem}.board table{width:100%;border-collapse:collapse;background:var(--white);border-radius:12px;font-variant-numeric:tabular-nums}
 .board th,.board td{padding:.6rem .55rem;text-align:left;vertical-align:top}.board thead th{color:var(--soft);font-weight:400}.board tbody tr{border-top:1px solid var(--mist)}.board tbody th{overflow-wrap:anywhere}.board td:last-child,.board th:last-child{text-align:right}.board .now{color:var(--moss);font-weight:700}
+.shop{display:flex;align-items:center;gap:.75rem;min-width:0}.logo{display:block;max-width:min(12rem,45vw);max-height:64px;object-fit:contain}.logo.big{max-height:120px;margin:.75rem 0}.sheet>.logo{margin-bottom:1rem}.file{display:none}
+.award{display:flex;align-items:center;gap:1rem;margin:1rem 0 0;padding:.8rem 1rem;background:var(--iris);color:var(--white);border-radius:12px;text-align:left}.award img,.award .initial{flex:none;width:76px;height:76px;border-radius:24%;border:4px solid var(--amber);object-fit:cover}.award .initial{display:grid;place-items:center;font:600 2.2rem/1 Josefin,system-ui,sans-serif}.award figcaption{display:grid;min-width:0}.award strong{font-size:1.3rem;overflow-wrap:anywhere}
 
 .admin{max-width:60rem;margin:0 auto;padding:0 1.25rem 3rem}
 nav{display:flex;overflow-x:auto;position:sticky;top:0;background:var(--mist);z-index:1;margin:0 -1.25rem 1.5rem;padding:.5rem 1.25rem 0;border-bottom:1.5px solid var(--glass)}

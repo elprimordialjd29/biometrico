@@ -61,3 +61,21 @@ export function orphanOut(punches, punch) {
   const mine = punches.filter(p => p.employeeId === punch.employeeId && p.id !== punch.id);
   return buildShifts([...mine, punch], punch.at).some(s => s.status === 'missing-in' && s.out === punch);
 }
+
+export const GRACE = 5, MIN_DAYS = 3;
+/** Quién llegó a tiempo más veces en el mes. Cuenta solo el primer ingreso del día. Si el mes va empezando, usa el anterior. */
+export function mostPunctual(shifts, employees, now) {
+  const d = new Date(now);
+  for (const back of [0, 1]) {
+    const from = new Date(d.getFullYear(), d.getMonth() - back, 1).getTime(), to = new Date(d.getFullYear(), d.getMonth() - back + 1, 1).getTime();
+    const list = employees.filter(e => e.active && /^\d\d:\d\d$/.test(e.start ?? '')).map(employee => {
+      const first = new Map(), [h, m] = employee.start.split(':').map(Number);
+      for (const s of shifts) if (s.employeeId === employee.id && s.in && s.day >= from && s.day < to && !first.has(s.day)) first.set(s.day, s.in.at);
+      const late = [...first].map(([day, at]) => Math.floor((at - new Date(day).setHours(h, m, 0, 0)) / MIN));
+      return { employee, days: late.length, onTime: late.filter(x => x <= GRACE).length, mean: late.reduce((a, b) => a + b, 0) / late.length, month: from };
+    }).filter(r => r.days >= MIN_DAYS && r.onTime > 0);
+    list.sort((a, b) => b.onTime / b.days - a.onTime / a.days || b.onTime - a.onTime || a.mean - b.mean || (a.employee.id < b.employee.id ? -1 : 1));
+    if (list.length) return list[0];
+  }
+  return null;
+}

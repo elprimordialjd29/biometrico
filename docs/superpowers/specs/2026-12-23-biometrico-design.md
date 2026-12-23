@@ -12,6 +12,8 @@ clave de administrador; reporte para Excel; funciona sin internet; copia en lín
 
 **Agregado por el usuario:** se entra con usuario y clave desde cualquier equipo y se registra el equipo como «usuarios» (solo marcar), «administrador» (solo consultar) o «usuarios y administrador». Se puede marcar en varios equipos a la vez: cada uno une sus datos con los del servidor antes de guardar. La clave no se envía al servidor. Los 6 números quedan solo para recuperar una clave olvidada.
 
+**Agregado por el usuario:** logo de la tienda (Ajustes) y empleado más puntual del mes: primer ingreso del día contra su hora de ingreso, 5 minutos de tolerancia, mínimo 3 días; la foto solo se muestra con autorización.
+
 **No incluye:** sueldos, recargos ni horas extra.
 
 ## Enfoques
