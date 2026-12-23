@@ -42,9 +42,9 @@ function welcome() {
 }
 function create() {
   const shop = h('input', { maxLength: 60, autocomplete: 'organization' }), user = userInput(), a = keyInput('new-password'), b = keyInput('new-password');
-  show(h('section', { class: 'sheet' }, h('h1', {}, 'Crear mi tienda'), form([field('Nombre de la perfumería', shop), field('Usuario', user, 'Por ejemplo: salma'),
+  show(h('section', { class: 'sheet' }, h('h1', {}, 'Crear mi tienda'), form([field('Nombre de la tienda', shop), field('Usuario', user, 'Por ejemplo: salma'),
     field('Clave', a, 'Al menos 8 letras o números. Con ella entras desde cualquier equipo.'), field('Repite la clave', b)], 'Crear tienda', async () => {
-    if (!shop.value.trim()) throw new Error('Escribe el nombre de la perfumería.');
+    if (!shop.value.trim()) throw new Error('Escribe el nombre de la tienda.');
     checkAccount(user.value, a.value); same(a, b);
     await db.setup({ shop: shop.value.trim(), admin: await hashPin(a.value) }); await db.setSetting('fresh', true);
     try { await saveAccount(user.value, a.value); await upload(); } catch (e) { await db.wipe(); throw e; }
