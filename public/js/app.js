@@ -7,6 +7,7 @@ import { checkAccount, checkPin, cleanUser, hashPin, normalizeCode } from './cry
 import { autoBackup, becomePoint, becomeViewer, download, login, refreshViewer, resolveCode, saveAccount, upload } from './backup.js';
 import { showLink } from './link.js';
 import { logo } from './brand.js';
+import { greet } from './greet.js';
 import { admin } from './admin.js';
 import { installHelp, offerInstall } from './install.js';
 
@@ -200,7 +201,8 @@ function ask(e, method, src, panel, alive) {
     const last = list.filter(p => !p.voided).sort((a, b) => b.at - a.at)[0];
     if (!alive()) return ok(false);
     const timer = setTimeout(() => ok(false), 15000);
-    const mark = type => async () => {
+    const mark = type => async ev => {
+      const from = ev.currentTarget;
       clearTimeout(timer); panel.querySelectorAll('button').forEach(b => { b.disabled = true; });
       const at = Date.now();
       if (last && Math.abs(at - last.at) < 60000) { message(panel, 'Ya quedó registrado', `${WORD[last.type]} a las ${hour(last.at)}`); return setTimeout(() => ok(true), 3000); }
@@ -223,6 +225,7 @@ function ask(e, method, src, panel, alive) {
           if (today.length) extra = `Hoy llevas ${fmt(today.reduce((n, s) => n + s.ms, 0))} horas`;
         }
         const board = document.querySelector('.board'); if (board) fillBoard(board);
+        greet({ type, name: e.name, from, detail: `${DONE[type]}, ${hour(at)}${extra ? `. ${extra}` : ''}` });
         message(panel, DONE[type], `${e.name}, ${hour(at)}${extra ? `. ${extra}` : ''}`, type);
         setTimeout(() => ok(true), 3500);
       } catch { message(panel, 'No se guardó la marcación', 'Revisa si el equipo tiene espacio libre y vuelve a intentar.'); setTimeout(() => ok(false), 5000); }
@@ -310,7 +313,7 @@ async function start() {
 }
 offerInstall();
 // Al llegar una versión nueva, recarga en cualquier pantalla si nadie está marcando, escribiendo o corrigiendo.
-const busy = () => !!$('.name, .done, dialog, .admin') || [...document.querySelectorAll('input')].some(i => i.value);
+const busy = () => !!$('.name, .done, .greet, dialog, .admin') || [...document.querySelectorAll('input')].some(i => i.value);
 let updated = false;
 if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { updated = true; });
 setInterval(() => { if (updated && !busy()) location.reload(); }, 1000);
