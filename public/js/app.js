@@ -111,18 +111,29 @@ async function kiosk() {
   let hint;
   const pinButton = () => h('button', { class: 'plain', onclick: () => { stop(); pinScreen(people); } }, 'Marcar con PIN');
   const say = t => { if (hint && hint.textContent !== t) hint.textContent = t; };
-  const idle = () => { hint = h('p', { class: 'hint' }); panel.replaceChildren(hint, pinButton()); fill(0); };
+  // Primero la cara: el PIN solo se ofrece tras FACE_FIRST ms sin reconocer a quien está al frente o a quien pide ayuda.
+  const FACE_FIRST = 8000;
+  let trying = 0, asked = false, slot, lastFace = Date.now();
+  const help = () => slot.replaceChildren(h('button', { class: 'quiet', onclick: () => { trying = Date.now(); asked = true; slot.replaceChildren(h('p', { class: 'rule' }, 'Mira de frente a la cámara, con buena luz.')); } }, '¿No te reconoce?'));
+  const idle = () => { trying = 0; asked = false; hint = h('p', { class: 'hint' }); slot = h('div', { class: 'help' }); panel.replaceChildren(hint, slot); help(); fill(0); };
+  const offerPin = () => {
+    const now = Date.now();
+    if (trying && !asked && now - lastFace > 5000) { trying = 0; help(); } // se fue
+    else if (trying && now - trying > FACE_FIRST + 30000) { trying = 0; asked = false; help(); }
+    else if (trying && now - trying > FACE_FIRST && !slot.querySelector('.plain')) slot.replaceChildren(pinButton());
+  };
   const paused = (text, button) => { face.stopCamera(); fill(0); bottle.classList.add('off'); hint = null;
     panel.replaceChildren(h('p', { class: 'hint' }, text), h('button', { class: 'main', onclick: () => kiosk() }, button), pinButton()); };
 
   if (!people.length) { panel.append(h('p', { class: 'hint' }, 'Aún no hay empleados. Entra a Administrar para agregarlos.')); bottle.classList.add('off'); return; }
   idle();
-  if (!people.some(e => e.descriptors?.length)) { bottle.classList.add('off'); say('Marca tu ingreso o salida con tu PIN.'); return; }
+  if (!people.some(e => e.descriptors?.length)) { bottle.classList.add('off'); slot.replaceChildren(pinButton()); say('Marca tu ingreso o salida con tu PIN.'); return; }
   say('Preparando la cámara');
   try { await face.startCamera(video); if (!alive()) return; await face.load(); }
   catch (e) { if (alive()) paused(e instanceof TypeError ? 'No se pudo cargar el reconocimiento. Conéctate a internet e inténtalo de nuevo.' : e.message, 'Reintentar'); return; }
 
-  let who = null, count = 0, unknown = 0, lastFace = Date.now(), recent = null;
+  let who = null, count = 0, unknown = 0, recent = null;
+  lastFace = Date.now();
   while (alive()) {
     if (!face.cameraOn()) return paused('La cámara se detuvo.', 'Encender cámara');
     let r; try { r = await face.read(video); } catch { r = 'none'; }
@@ -134,7 +145,7 @@ async function kiosk() {
       if (Date.now() - lastFace > 120000) return paused('Cámara en pausa.', 'Marcar ingreso o salida');
     } else {
       const m = bestMatch(r.descriptor, people);
-      if (!m) { count = 0; who = null; fill(0); say(++unknown > 5 ? 'No te reconozco. Busca más luz, quítate gafas o gorra, o usa tu PIN.' : 'Mira de frente a la cámara'); }
+      if (!m) { count = 0; who = null; fill(0); trying ||= Date.now(); say(++unknown > 5 ? 'No te reconozco todavía. Busca más luz y mira de frente.' : 'Mira de frente a la cámara'); }
       else if (recent && recent.id === m.employee.id && Date.now() < recent.until) { say(`Listo, ${m.employee.name}`); fill(0); }
       else {
         unknown = 0; count = who === m.employee.id ? count + 1 : 1; who = m.employee.id; fill(count * 28); say('Reconociendo');
@@ -145,6 +156,7 @@ async function kiosk() {
         }
       }
     }
+    if (hint) offerPin();
     await sleep(220);
   }
 }
