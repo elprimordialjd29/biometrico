@@ -51,22 +51,31 @@ function create() {
     await db.setSetting('role', 'choose'); choose();
   }, [back(welcome)])));
 }
-/** Después de entrar: para qué es este equipo. */
+/** Registra este equipo: 'users' solo marca, 'both' marca y administra, y el de administrador solo consulta. */
 async function choose() {
-  turn++;
+  stop();
+  const role = await db.getSetting('role'), mode = await db.getSetting('mode') ?? 'both', now = role === 'kiosk' ? mode : role === 'viewer' ? 'admin' : '';
   const err = h('p', { class: 'error', role: 'alert', hidden: true });
-  const pick = (title, text, go) => h('button', { class: 'choice', onclick: async ev => {
+  const pick = (id, title, text, go) => h('button', { class: 'choice', onclick: async () => {
     const all = [...document.querySelectorAll('.choice')]; all.forEach(x => { x.disabled = true; }); err.hidden = true;
     try { await go(); } catch (e) { err.textContent = e.message; err.hidden = false; } finally { all.forEach(x => { x.disabled = false; }); }
-  } }, h('strong', {}, title), h('span', {}, text));
-  show(h('section', { class: 'sheet' }, h('h1', {}, '¿Para qué es este equipo?'), h('p', { class: 'lead' }, await db.getSetting('shop')),
-    h('div', { class: 'stack' }, pick('Punto de registro', 'Está en la perfumería. Aquí los empleados marcan ingreso y salida.', toPoint),
-      pick('Solo ver las horas', 'Es mi celular o mi computador. Aquí consulto, no se marca.', async () => { await becomeViewer(); navigator.storage?.persist?.(); openAdmin('horas'); })), err,
-    h('button', { class: 'quiet', onclick: signOut }, 'Salir de esta cuenta')));
+  } }, h('strong', {}, title), h('span', {}, text), id === now && h('em', {}, 'Así está registrado ahora'));
+  show(h('section', { class: 'sheet' }, h('h1', {}, 'Registrar este equipo'), h('p', { class: 'lead' }, `${await db.getSetting('shop')}. Elige para qué se va a usar.`),
+    h('div', { class: 'stack' },
+      pick('users', 'Equipo de usuarios', 'Los empleados marcan ingreso y salida. No se puede administrar.', () => toPoint('users')),
+      pick('admin', 'Equipo de administrador', 'Tú consultas las horas y descargas el Excel. Aquí no se marca.', async () => {
+        if (role === 'kiosk' && !await confirmBox('Equipo de administrador', 'Los empleados ya no podrán marcar en este equipo. Tendrás que registrar otro para que marquen.', 'Continuar')) return;
+        await becomeViewer(); navigator.storage?.persist?.(); openAdmin('horas'); }),
+      pick('both', 'Equipo de usuarios y administrador', 'Los empleados marcan, y tú agregas empleados y corriges horas con tu clave.', () => toPoint('both'))), err,
+    now ? h('button', { class: 'quiet', onclick: () => role === 'kiosk' ? kiosk() : openAdmin('horas') }, 'Volver sin cambiar') : h('button', { class: 'quiet', onclick: signOut }, 'Salir de esta cuenta')));
 }
-async function toPoint(keep) {
-  if (await otherPoint() && !await confirmBox('Ya hay otro punto de registro', 'Si continúas, los empleados marcarán en este equipo y el otro dejará de registrar.', 'Usar este equipo')) return;
-  await becomePoint(Array.isArray(keep) ? keep : []); navigator.storage?.persist?.(); autoBackup();
+async function toPoint(mode, keep = []) {
+  if (mode === 'users' && !(await db.employees()).some(e => e.active)) throw new Error('Aún no hay empleados. Elige «Equipo de usuarios y administrador», agrégalos y después cambia el tipo de equipo.');
+  if (await db.getSetting('role') !== 'kiosk') {
+    if (await otherPoint() && !await confirmBox('Ya se marca en otro equipo', 'Si continúas, los empleados marcarán en este equipo y el otro dejará de registrar.', 'Usar este equipo')) return;
+    await becomePoint(keep); navigator.storage?.persist?.(); autoBackup();
+  }
+  await db.setSetting('mode', mode);
   (await db.employees()).some(e => e.active) ? kiosk() : openAdmin('empleados');
 }
 async function signOut() { await db.wipe(); welcome(); }
@@ -75,14 +84,14 @@ function replacedScreen() {
   stop();
   const err = h('p', { class: 'error', role: 'alert', hidden: true });
   const act = fn => async () => { err.hidden = true; try { await fn(await unsent()); } catch (e) { err.textContent = e.message; err.hidden = false; } };
-  show(h('section', { class: 'sheet' }, h('h1', {}, 'Ahora se marca en otro equipo'), h('p', { class: 'lead' }, 'Este equipo ya no es el punto de registro.'),
+  show(h('section', { class: 'sheet' }, h('h1', {}, 'Ahora se marca en otro equipo'), h('p', { class: 'lead' }, 'En este equipo ya no se marca.'),
     h('div', { class: 'stack' }, h('button', { class: 'main', onclick: act(async left => {
       const names = new Map((await db.employees()).map(e => [e.id, e.name]));
-      if (left.length && !await confirmBox('Hay marcaciones sin copiar', `Anótalas y agrégalas en el punto de registro: ${left.map(p => `${names.get(p.employeeId) ?? ''}, ${WORD[p.type].toLowerCase()}, ${dayLong(p.at)}, ${hour(p.at)}`).join('; ')}.`, 'Ya las anoté')) return;
+      if (left.length && !await confirmBox('Hay marcaciones sin copiar', `Anótalas y agrégalas en el equipo donde se marca: ${left.map(p => `${names.get(p.employeeId) ?? ''}, ${WORD[p.type].toLowerCase()}, ${dayLong(p.at)}, ${hour(p.at)}`).join('; ')}.`, 'Ya las anoté')) return;
       await becomeViewer(); openAdmin();
     }) }, 'Solo ver las horas aquí'), h('button', { class: 'plain', onclick: act(async left => {
-      const key = keyInput();
-      if (await dialog('Clave de administrador', close => form([field('Clave', key)], 'Continuar', async () => { await adminKey(key.value); close(true); }, [back(() => close(false), 'Cancelar')]))) await toPoint(left);
+      const key = keyInput(), mode = await db.getSetting('mode') ?? 'both';
+      if (await dialog('Clave de administrador', close => form([field('Clave', key)], 'Continuar', async () => { await adminKey(key.value); close(true); }, [back(() => close(false), 'Cancelar')]))) await toPoint(mode, left);
     }) }, 'Volver a marcar en este equipo')), err));
 }
 addEventListener('reemplazado', () => replacedScreen());
@@ -94,10 +103,10 @@ async function kiosk() {
   const liquid = h('div', { class: 'liquid' }), bottle = h('div', { class: 'body' }, video, liquid);
   const panel = h('div', { class: 'panel', 'aria-live': 'polite' }), clock = h('p', { class: 'clock' }), date = h('p', { class: 'date' }), board = h('section', { class: 'board', 'aria-label': 'Ingresos y salidas de hoy' });
   const fill = n => liquid.style.setProperty('height', `${n}%`);
-  const shop = await db.getSetting('shop'), people = (await db.employees()).filter(e => e.active);
+  const shop = await db.getSetting('shop'), people = (await db.employees()).filter(e => e.active), users = await db.getSetting('mode') === 'users';
   if (!alive()) return;
   show(h('section', { class: 'kiosk' },
-    h('header', {}, h('strong', {}, shop), h('button', { class: 'quiet', onclick: () => { stop(); openAdmin(); } }, 'Administrar')),
+    h('header', {}, h('strong', {}, shop), h('button', { class: 'quiet', onclick: () => { stop(); openAdmin(); } }, users ? 'Tipo de equipo' : 'Administrar')),
     h('div', { class: 'flacon' }, h('div', { class: 'cap' }), h('div', { class: 'neck' }), bottle),
     h('div', { class: 'side' }, clock, date, panel, board)));
   let minute;
@@ -131,7 +140,7 @@ async function kiosk() {
   const paused = (text, button) => { face.stopCamera(); fill(0); bottle.classList.add('off'); hint = null;
     panel.replaceChildren(h('p', { class: 'hint' }, text), h('button', { class: 'main', onclick: () => kiosk() }, button), pinButton()); };
 
-  if (!people.length) { panel.append(h('p', { class: 'hint' }, 'Aún no hay empleados. Entra a Administrar para agregarlos.')); bottle.classList.add('off'); return; }
+  if (!people.length) { panel.append(h('p', { class: 'hint' }, users ? 'No hay empleados activos. Entra a Tipo de equipo para cambiarlo y agregarlos.' : 'Aún no hay empleados. Entra a Administrar para agregarlos.')); bottle.classList.add('off'); return; }
   idle();
   if (!people.some(e => e.descriptors?.length)) { bottle.classList.add('off'); slot.replaceChildren(pinButton()); say('Marca tu ingreso o salida con tu PIN.'); return; }
   say('Preparando la cámara');
@@ -243,11 +252,12 @@ function pinScreen(people) {
 
 // ---------- Administrador ----------
 async function openAdmin(tab) {
-  const viewer = await db.getSetting('role') === 'viewer';
+  const viewer = await db.getSetting('role') === 'viewer', users = !viewer && await db.getSetting('mode') === 'users';
+  if (users && tab) return choose(); // en un equipo de usuarios no se administra
   if (!tab) {
     const me = ++turn;
     const key = keyInput();
-    show(h('section', { class: 'sheet' }, h('h1', {}, 'Administrar'), form([field('Clave de administrador', key)], 'Entrar', async () => {
+    show(h('section', { class: 'sheet' }, h('h1', {}, users ? 'Tipo de equipo' : 'Administrar'), form([field('Clave de administrador', key)], 'Entrar', async () => {
       await adminKey(key.value); openAdmin(viewer ? 'horas' : 'hoy');
     }, viewer ? [] : [h('button', { type: 'button', class: 'plain', onclick: () => kiosk() }, 'Volver')]),
     h('button', { class: 'quiet', onclick: viewer ? () => showLink() : forgot }, 'Olvidé la clave'), viewer && h('button', { class: 'quiet', onclick: signOut }, 'Salir de esta cuenta')));
@@ -257,13 +267,7 @@ async function openAdmin(tab) {
   }
   turn++;
   if (viewer) await refreshViewer().catch(() => {});
-  admin({ tab, viewer, leave: () => { stop(); viewer ? openAdmin() : kiosk(); }, install: installHelp, account: async () => { if (await accountBox()) openAdmin(tab); }, change: async () => {
-    try {
-      if (viewer) return await toPoint();
-      if (!await confirmBox('Usar solo para ver las horas', 'Los empleados ya no podrán marcar en este equipo. Tendrás que elegir otro como punto de registro.', 'Continuar')) return;
-      await becomeViewer(); openAdmin('horas');
-    } catch (e) { dialog('No se pudo cambiar', c => [h('p', {}, e.message), h('div', { class: 'row' }, h('button', { class: 'main', onclick: () => c() }, 'Cerrar'))]); }
-  } });
+  admin({ tab, viewer, leave: () => { stop(); viewer ? openAdmin() : kiosk(); }, install: installHelp, account: async () => { if (await accountBox()) openAdmin(tab); }, change: choose });
 }
 /** Comprueba la clave en este equipo; si no coincide, en el servidor, por si se cambió desde otro. */
 async function adminKey(value) {

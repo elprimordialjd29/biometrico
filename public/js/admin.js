@@ -30,7 +30,7 @@ async function go(tab) {
   const content = await { hoy: today, horas: report, empleados: people, ajustes: settings }[tab](data);
   show(h('section', { class: 'admin' },
     h('nav', { 'aria-label': 'Secciones' }, Object.entries(tabs).map(([k, v]) => h('button', { 'aria-current': k === tab ? 'page' : null, onclick: () => go(k) }, v)), h('button', { class: 'exit', onclick: leave }, 'Salir')),
-    ctx.viewer && h('p', { class: 'note' }, `Solo consulta. Datos del ${dayLong(data.savedAt)} a las ${hour(data.savedAt)}. `, h('button', { class: 'quiet', onclick: ctx.change }, 'Usar este equipo como punto de registro')),
+    ctx.viewer && h('p', { class: 'note' }, `Solo consulta. Datos del ${dayLong(data.savedAt)} a las ${hour(data.savedAt)}. `, h('button', { class: 'quiet', onclick: ctx.change }, 'Cambiar tipo de equipo')),
     h('div', { class: 'content' }, content)));
 }
 const refresh = () => go(ctx.tab);
@@ -199,7 +199,7 @@ async function settings({ savedAt, user }) {
   return [h('h1', {}, 'Ajustes'), h('h2', {}, 'Copia en línea'), status, h('p', {}, 'Va cifrada y no incluye las fotos de las marcaciones, que se borran a los 60 días.'),
     h('button', { class: 'plain', onclick: async ev => { ev.target.disabled = true; if (await upload()) refresh(); else { status.textContent = 'No se pudo copiar. Revisa la conexión a internet. Los datos siguen guardados en este equipo.'; ev.target.disabled = false; } } }, 'Copiar ahora'),
     h('h2', {}, 'Usuario y clave'), h('p', {}, user ? `Tu usuario es ${user}. Con él entras desde cualquier equipo.` : 'Aún no tienes usuario. Créalo para entrar desde otros equipos.'), h('button', { class: 'plain', onclick: ctx.account }, user ? 'Cambiar usuario o clave' : 'Crear usuario y clave'),
-    h('h2', {}, 'Uso de este equipo'), h('p', {}, 'Este equipo es el punto de registro: aquí marcan los empleados.'), h('button', { class: 'plain', onclick: ctx.change }, 'Usarlo solo para ver las horas'),
+    h('h2', {}, 'Tipo de equipo'), h('p', {}, 'Registrado como equipo de usuarios y administrador.'), h('button', { class: 'plain', onclick: ctx.change }, 'Cambiar tipo de equipo'),
     h('h2', {}, 'Código de respaldo (opcional)'), h('p', {}, 'Sirve si olvidas la clave y no tienes otro equipo con la app. No lo compartas.'), code, h('button', { class: 'plain', onclick: ev => { code.hidden = !code.hidden; ev.target.textContent = code.hidden ? 'Mostrar código' : 'Ocultar código'; } }, 'Mostrar código'),
     h('h2', {}, 'Instalar en este equipo'), h('button', { class: 'plain', onclick: ctx.install }, 'Ver cómo se instala')];
 }

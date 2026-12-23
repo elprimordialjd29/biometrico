@@ -25,7 +25,7 @@ export function showLink() {
       }
     };
     make();
-    return [h('ol', {}, h('li', {}, 'En el punto de registro, toca Administrar y luego Olvidé la clave. Si es un equipo nuevo, toca Olvidé la clave en la primera pantalla.'),
+    return [h('ol', {}, h('li', {}, 'En el equipo donde marcan, toca Administrar (o Tipo de equipo) y luego Olvidé la clave. Si es un equipo nuevo, toca Olvidé la clave en la primera pantalla.'),
       h('li', {}, 'Escribe estos 6 números y crea una clave nueva:')),
       digits, left, h('div', { class: 'row' }, again, h('button', { class: 'main', onclick: () => close(false) }, 'Cerrar'))];
   }).finally(() => { on = false; });

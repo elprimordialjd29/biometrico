@@ -10,7 +10,7 @@ clave de administrador; reporte para Excel; funciona sin internet; copia en lín
 
 **Agregado por el usuario:** los equipos se conectan con una clave dinámica de 6 números (5 minutos, un solo uso, 10 intentos fallidos la anulan). Solo funciona en el servidor propio. El código de 20 caracteres queda como respaldo opcional en Ajustes.
 
-**Agregado por el usuario:** se entra con usuario y clave desde cualquier equipo y se elige «Punto de registro» o «Solo ver las horas». El servidor permite un solo punto de registro a la vez. La clave no se envía al servidor. Los 6 números quedan solo para recuperar una clave olvidada.
+**Agregado por el usuario:** se entra con usuario y clave desde cualquier equipo y se registra el equipo como «usuarios» (solo marcar), «administrador» (solo consultar) o «usuarios y administrador». El servidor permite un solo equipo para marcar a la vez. La clave no se envía al servidor. Los 6 números quedan solo para recuperar una clave olvidada.
 
 **No incluye:** sueldos, recargos ni horas extra.
 
