@@ -1,0 +1,1 @@
+{"name":"biometrico","version":"1.0.0","private":true,"type":"module","engines":{"node":">=22"},"scripts":{"test":"node --test tests/*.test.js","dev":"node dev-server.js"},"dependencies":{"@vercel/blob":"^3.0.1"},"devDependencies":{"@fontsource/atkinson-hyperlegible":"^5.3.1","@fontsource/josefin-sans":"^5.3.1","@vladmandic/face-api":"^1.7.15"}}

@@ -1,0 +1,18 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {buildShifts,period,summarize,nextAction,fmt,H} from '../public/js/hours.js';
+const t=(d,h,m=0,s=0)=>new Date(2026,11,d,h,m,s).getTime();
+let n=0;const p=(type,at,x={})=>({id:'p'+n++,employeeId:'a',type,at,...x});
+const ok=(ps,now=t(30,0))=>buildShifts(ps,now);
+test('turno normal truncado al minuto',()=>{const [s]=ok([p('in',t(1,8,2,59)),p('out',t(1,12,5,1))]);assert.equal(s.status,'ok');assert.equal(fmt(s.ms),'4:03')});
+test('varios turnos y desorden',()=>{const s=ok([p('out',t(1,18)),p('in',t(1,8)),p('in',t(1,14)),p('out',t(1,12))]);assert.deepEqual(s.map(x=>x.ms/H),[4,4])});
+test('cruza medianoche: cuenta el día de inicio',()=>{const [s]=ok([p('in',t(15,22)),p('out',t(16,2))]);assert.equal(s.ms,4*H);assert.equal(new Date(s.day).getDate(),15)});
+test('falta salida no inventa horas',()=>{const s=ok([p('in',t(1,8)),p('in',t(2,8)),p('out',t(2,9))]);assert.deepEqual(s.map(x=>[x.status,x.ms/H]),[['missing-out',0],['ok',1]])});
+test('salida suelta',()=>{assert.equal(ok([p('out',t(1,8))])[0].status,'missing-in')});
+test('salida tras más de 16 h: dos faltantes',()=>{assert.deepEqual(ok([p('in',t(1,8)),p('out',t(2,8))]).map(x=>[x.status,x.ms]),[['missing-out',0],['missing-in',0]])});
+test('turno abierto y vencido',()=>{const a=[p('in',t(1,8))];assert.equal(ok(a,t(1,10))[0].status,'open');assert.equal(ok(a,t(1,10))[0].ms,2*H);assert.equal(ok(a,t(2,10))[0].status,'missing-out')});
+test('anuladas se ignoran',()=>{assert.equal(ok([p('in',t(1,8)),p('in',t(1,9),{voided:true}),p('out',t(1,10))])[0].ms,2*H)});
+test('empleados no se mezclan',()=>{assert.deepEqual(ok([p('in',t(1,8)),p('out',t(1,9),{employeeId:'b'})]).map(s=>s.status).sort(),['missing-in','missing-out'])});
+test('quincenas',()=>{const d=x=>new Date(x).getDate();let q=period('quincena',t(20,5));assert.deepEqual([d(q.from),d(q.to-1)],[16,31]);q=period('quincena',t(20,5),-1);assert.deepEqual([d(q.from),d(q.to-1)],[1,15]);q=period('quincena',t(20,5),1);assert.equal(new Date(q.from).getFullYear(),2027);assert.deepEqual([d(q.from),d(q.to-1)],[1,15]);q=period('quincena',new Date(2027,1,20).getTime());assert.equal(d(q.to-1),28)});
+test('semana de lunes a domingo',()=>{const q=period('semana',t(20,5));assert.equal(new Date(q.from).getDay(),1);assert.equal(new Date(q.from).getDate(),14);assert.equal(new Date(q.to-1).getDate(),20)});
+test('resumen: terminados suman, abiertos aparte',()=>{const now=t(2,10);const s=ok([p('in',t(1,8)),p('out',t(1,12)),p('in',t(2,8))],now);const [r]=summarize(s,[{id:'a',name:'Ana'}],period('quincena',now));assert.equal(r.ms,4*H);assert.equal(r.open,true);assert.equal(r.days,1);assert.equal(r.issues,0)});
+test('siguiente acción',()=>{assert.equal(nextAction([],t(1,8)),'in');const a=[p('in',t(1,8))];assert.equal(nextAction(a,t(1,9)),'out');assert.equal(nextAction(a,t(2,9)),'in')});
