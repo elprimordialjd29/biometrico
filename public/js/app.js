@@ -4,7 +4,7 @@ import * as face from './face.js';
 import { advice, bestMatch } from './match.js';
 import { buildShifts, nextAction, orphanOut, startOfDay, fmt } from './hours.js';
 import { checkAccount, checkPin, cleanUser, hashPin, normalizeCode } from './crypto.js';
-import { autoBackup, becomePoint, becomeViewer, download, login, otherPoint, refreshViewer, resolveCode, saveAccount, unsent, upload } from './backup.js';
+import { autoBackup, becomePoint, becomeViewer, download, login, refreshViewer, resolveCode, saveAccount, upload } from './backup.js';
 import { showLink } from './link.js';
 import { admin } from './admin.js';
 import { installHelp, offerInstall } from './install.js';
@@ -64,37 +64,27 @@ async function choose() {
     h('div', { class: 'stack' },
       pick('users', 'Equipo de usuarios', 'Los empleados marcan ingreso y salida. No se puede administrar.', () => toPoint('users')),
       pick('admin', 'Equipo de administrador', 'Tú consultas las horas y descargas el Excel. Aquí no se marca.', async () => {
-        if (role === 'kiosk' && !await confirmBox('Equipo de administrador', 'Los empleados ya no podrán marcar en este equipo. Tendrás que registrar otro para que marquen.', 'Continuar')) return;
+        if (role === 'kiosk' && !await confirmBox('Equipo de administrador', 'Los empleados ya no podrán marcar en este equipo.', 'Continuar')) return;
         await becomeViewer(); navigator.storage?.persist?.(); openAdmin('horas'); }),
       pick('both', 'Equipo de usuarios y administrador', 'Los empleados marcan, y tú agregas empleados y corriges horas con tu clave.', () => toPoint('both'))), err,
     now ? h('button', { class: 'quiet', onclick: () => role === 'kiosk' ? kiosk() : openAdmin('horas') }, 'Volver sin cambiar') : h('button', { class: 'quiet', onclick: signOut }, 'Salir de esta cuenta')));
 }
-async function toPoint(mode, keep = []) {
+async function toPoint(mode) {
   if (mode === 'users' && !(await db.employees()).some(e => e.active)) throw new Error('Aún no hay empleados. Elige «Equipo de usuarios y administrador», agrégalos y después cambia el tipo de equipo.');
   if (await db.getSetting('role') !== 'kiosk') {
-    if (await otherPoint() && !await confirmBox('Ya se marca en otro equipo', 'Si continúas, los empleados marcarán en este equipo y el otro dejará de registrar.', 'Usar este equipo')) return;
-    await becomePoint(keep); navigator.storage?.persist?.(); autoBackup();
+    await becomePoint(); navigator.storage?.persist?.(); autoBackup();
   }
   await db.setSetting('mode', mode);
   (await db.employees()).some(e => e.active) ? kiosk() : openAdmin('empleados');
 }
 async function signOut() { await db.wipe(); welcome(); }
-/** Otro equipo tomó el puesto. Las marcaciones que no subieron no se pierden sin avisar. */
-function replacedScreen() {
-  stop();
-  const err = h('p', { class: 'error', role: 'alert', hidden: true });
-  const act = fn => async () => { err.hidden = true; try { await fn(await unsent()); } catch (e) { err.textContent = e.message; err.hidden = false; } };
-  show(h('section', { class: 'sheet' }, h('h1', {}, 'Ahora se marca en otro equipo'), h('p', { class: 'lead' }, 'En este equipo ya no se marca.'),
-    h('div', { class: 'stack' }, h('button', { class: 'main', onclick: act(async left => {
-      const names = new Map((await db.employees()).map(e => [e.id, e.name]));
-      if (left.length && !await confirmBox('Hay marcaciones sin copiar', `Anótalas y agrégalas en el equipo donde se marca: ${left.map(p => `${names.get(p.employeeId) ?? ''}, ${WORD[p.type].toLowerCase()}, ${dayLong(p.at)}, ${hour(p.at)}`).join('; ')}.`, 'Ya las anoté')) return;
-      await becomeViewer(); openAdmin();
-    }) }, 'Solo ver las horas aquí'), h('button', { class: 'plain', onclick: act(async left => {
-      const key = keyInput(), mode = await db.getSetting('mode') ?? 'both';
-      if (await dialog('Clave de administrador', close => form([field('Clave', key)], 'Continuar', async () => { await adminKey(key.value); close(true); }, [back(() => close(false), 'Cancelar')]))) await toPoint(mode, left);
-    }) }, 'Volver a marcar en este equipo')), err));
-}
-addEventListener('reemplazado', () => replacedScreen());
+/** Llegaron datos de otro equipo: actualiza la pantalla de marcar si nadie la está usando. */
+let team = '';
+const signature = es => JSON.stringify(es.filter(e => e.active).map(e => [e.id, e.name, e.updatedAt]));
+addEventListener('sincronizado', async () => {
+  const board = $('.board'); if (!board) return;
+  if (signature(await db.employees()) !== team && !$('.name, .done, dialog')) kiosk(); else fillBoard(board);
+});
 
 // ---------- Marcar ----------
 async function kiosk() {
@@ -105,6 +95,7 @@ async function kiosk() {
   const fill = n => liquid.style.setProperty('height', `${n}%`);
   const shop = await db.getSetting('shop'), people = (await db.employees()).filter(e => e.active), users = await db.getSetting('mode') === 'users';
   if (!alive()) return;
+  team = signature(people);
   show(h('section', { class: 'kiosk' },
     h('header', {}, h('strong', {}, shop), h('button', { class: 'quiet', onclick: () => { stop(); openAdmin(); } }, users ? 'Tipo de equipo' : 'Administrar')),
     h('div', { class: 'flacon' }, h('div', { class: 'cap' }), h('div', { class: 'neck' }), bottle),
@@ -195,6 +186,7 @@ function stop() { turn++; face.stopCamera(); }
 /** Muestra nombre y botones. Resuelve true si marcó. */
 function ask(e, method, src, panel, alive) {
   return new Promise(async ok => {
+    await Promise.race([upload(), sleep(2000)]); // por si marcó en otro equipo
     const list = await db.punchesOf(e.id), now = Date.now(), next = nextAction(list, now);
     const last = list.filter(p => !p.voided).sort((a, b) => b.at - a.at)[0];
     if (!alive()) return ok(false);
@@ -303,15 +295,18 @@ async function start() {
   const role = await db.getSetting('role');
   if (!role) return welcome();
   if (role === 'choose') return choose();
-  if (role === 'replaced') return replacedScreen();
+  if (role === 'replaced') await db.setSetting('role', 'kiosk'); // versión anterior: solo permitía un equipo
   if (role === 'viewer') return openAdmin();
   db.cleanPhotos(); setInterval(db.cleanPhotos, 864e5); autoBackup(); kiosk();
 }
 offerInstall();
-// Al llegar una versión nueva, recarga solo si nadie está marcando.
+// Al llegar una versión nueva, recarga en cualquier pantalla si nadie está marcando, escribiendo o corrigiendo.
+const busy = () => !!$('.name, .done, dialog, .admin') || [...document.querySelectorAll('input')].some(i => i.value);
 let updated = false;
 if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { updated = true; });
-setInterval(() => { if (updated && $('.kiosk') && !$('.name, .done, dialog')) location.reload(); }, 5000);
-if ('serviceWorker' in navigator) setInterval(() => navigator.serviceWorker.getRegistration().then(r => r?.update()).catch(() => {}), 36e5);
+setInterval(() => { if (updated && !busy()) location.reload(); }, 1000);
+const checkVersion = () => navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
+setInterval(checkVersion, 10 * 60000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 start().catch(() => show(h('section', { class: 'sheet' }, h('h1', {}, 'No se pudieron abrir los datos'), h('p', {}, 'Cierra la navegación privada o libera espacio en el equipo, y abre la app de nuevo.'))));

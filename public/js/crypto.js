@@ -37,7 +37,6 @@ export const linkId = async digits => hex(await derive('enlace', digits));
 
 // ---------- Usuario y clave ----------
 export const cleanUser = u => u.normalize('NFC').trim().toLowerCase();
-export const newDevice = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 export function checkAccount(user, pass) {
   if (!/^[\p{L}\p{N}._@-]{3,40}$/u.test(cleanUser(user))) throw new Error('El usuario debe tener al menos 3 letras o números, sin espacios.');
   if (pass.length < 8) throw new Error('La clave debe tener al menos 8 letras o números.');

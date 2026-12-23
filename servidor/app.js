@@ -4,7 +4,8 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
-import { handle, MAX_BYTES } from '../lib/backup-core.js';
+import { MAX_BYTES } from '../lib/backup-core.js';
+import { versioned } from '../lib/version-core.js';
 import { createLinks } from '../lib/link-core.js';
 import { createAccounts } from '../lib/account-core.js';
 
@@ -35,7 +36,8 @@ const accounts = {
   del: id => unlink(join(dir, `${id}.cuenta`)).catch(missing),
   all: async () => Promise.all((await readdir(dir)).map(f => CUENTA.exec(f)?.[1]).filter(Boolean).map(async id => [id, await accounts.get(id)])),
 };
-const people = createAccounts({ known: store.has, accounts, points: { get: id => text(id, 'punto'), put: (id, v) => save(join(dir, `${id}.punto`), v) } });
+const people = createAccounts({ known: store.has, accounts });
+const backups = versioned(store);
 async function read(req) {
   const chunks = []; let n = 0;
   for await (const c of req) { n += c.length; if (n <= MAX_BYTES) chunks.push(c); }
@@ -46,14 +48,12 @@ createServer(async (req, res) => {
     for (const h of headers[0].headers) res.setHeader(h.key, h.value);
     const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (path === '/api/backup') {
-      const id = req.headers['x-copia'], body = await read(req);
-      if (req.method === 'PUT' && /^[a-f0-9]{64}$/.test(id ?? '') && !await people.mayWrite(id, req.headers['x-punto'])) return res.writeHead(409).end();
-      const r = await handle({ method: req.method, id, body }, store);
-      return res.writeHead(r.status, { 'content-type': r.type, 'cache-control': 'no-store' }).end(r.body);
+      const r = await backups({ method: req.method, id: req.headers['x-copia'], version: req.headers['x-version'], body: await read(req) });
+      return res.writeHead(r.status, { 'content-type': r.type, 'cache-control': 'no-store', ...(r.version && { 'x-version': r.version }) }).end(r.body);
     }
-    if (path === '/api/cuenta' || path === '/api/punto') {
-      const q = { method: req.method, id: req.headers['x-cuenta'], access: req.headers['x-acceso'], owner: req.headers['x-copia'], device: req.headers['x-punto'], body: await read(req) };
-      const r = await (path === '/api/cuenta' ? people.account(q) : people.point(q));
+    if (path === '/api/cuenta') {
+      const q = { method: req.method, id: req.headers['x-cuenta'], access: req.headers['x-acceso'], owner: req.headers['x-copia'], body: await read(req) };
+      const r = await people.account(q);
       return res.writeHead(r.status, { 'content-type': r.type, 'cache-control': 'no-store' }).end(r.body);
     }
     if (path === '/api/enlace') {
