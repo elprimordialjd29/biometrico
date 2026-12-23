@@ -54,3 +54,10 @@ export function summarize(shifts, employees, { from, to }) {
     };
   });
 }
+
+/** true si `punch` es una salida que quedaría sin un ingreso abierto antes. */
+export function orphanOut(punches, punch) {
+  if (punch.type !== 'out') return false;
+  const mine = punches.filter(p => p.employeeId === punch.employeeId && p.id !== punch.id);
+  return buildShifts([...mine, punch], punch.at).some(s => s.status === 'missing-in' && s.out === punch);
+}

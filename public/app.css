@@ -40,6 +40,10 @@ input:not([type=checkbox]),select{width:100%;min-height:50px;padding:.5rem .8rem
 .done{background:var(--iris);color:var(--white);border-radius:16px;padding:1.75rem 1.25rem}.done.in{background:var(--moss)}.done.out{background:var(--plum)}
 .tiny{width:96px;height:96px;object-fit:cover;border-radius:24%;transform:scaleX(-1);margin-top:1rem}
 
+.rule{color:var(--soft)}
+.board{margin-top:1.25rem;text-align:left}.board h2{margin:0 0 .5rem}.board table{width:100%;border-collapse:collapse;background:var(--white);border-radius:12px;font-variant-numeric:tabular-nums}
+.board th,.board td{padding:.6rem .55rem;text-align:left;vertical-align:top}.board thead th{color:var(--soft);font-weight:400}.board tbody tr{border-top:1px solid var(--mist)}.board tbody th{overflow-wrap:anywhere}.board td:last-child,.board th:last-child{text-align:right}.board .now{color:var(--moss);font-weight:700}
+
 .admin{max-width:60rem;margin:0 auto;padding:0 1.25rem 3rem}
 nav{display:flex;overflow-x:auto;position:sticky;top:0;background:var(--mist);z-index:1;margin:0 -1.25rem 1.5rem;padding:.5rem 1.25rem 0;border-bottom:1.5px solid var(--glass)}
 nav button{padding:.5rem .7rem;border-radius:0;border-bottom:4px solid transparent;flex:none}nav [aria-current]{border-color:var(--amber);font-weight:700}nav .exit{margin-left:auto}nav button:focus-visible{outline-offset:-3px}

@@ -2,14 +2,14 @@ import { $, h, show, hour, dayLong, field, form, dialog, confirmBox } from './ui
 import * as db from './db.js';
 import * as face from './face.js';
 import { bestMatch } from './match.js';
-import { buildShifts, nextAction, startOfDay, fmt } from './hours.js';
+import { buildShifts, nextAction, orphanOut, startOfDay, fmt } from './hours.js';
 import { checkPin, hashPin, normalizeCode } from './crypto.js';
 import { autoBackup, download, refreshViewer } from './backup.js';
 import { admin } from './admin.js';
 import { installHelp, offerInstall } from './install.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const WORD = { in: 'Entrada', out: 'Salida' };
+const WORD = { in: 'Ingreso', out: 'Salida' }, DONE = { in: 'Ingreso registrado', out: 'Salida registrada' };
 let turn = 0; // cambia al salir de la pantalla y detiene la cámara
 let lock;
 const keepAwake = async () => { try { if (!lock || lock.released) lock = await navigator.wakeLock?.request('screen'); } catch {} };
@@ -76,15 +76,21 @@ async function kiosk() {
   const me = ++turn, alive = () => me === turn;
   const video = h('video', { muted: true, playsInline: true, 'aria-label': 'Cámara' });
   const liquid = h('div', { class: 'liquid' }), bottle = h('div', { class: 'body' }, video, liquid);
-  const panel = h('div', { class: 'panel', 'aria-live': 'polite' }), clock = h('p', { class: 'clock' }), date = h('p', { class: 'date' });
+  const panel = h('div', { class: 'panel', 'aria-live': 'polite' }), clock = h('p', { class: 'clock' }), date = h('p', { class: 'date' }), board = h('section', { class: 'board', 'aria-label': 'Ingresos y salidas de hoy' });
   const fill = n => liquid.style.setProperty('height', `${n}%`);
   const shop = await db.getSetting('shop'), people = (await db.employees()).filter(e => e.active);
   if (!alive()) return;
   show(h('section', { class: 'kiosk' },
     h('header', {}, h('strong', {}, shop), h('button', { class: 'quiet', onclick: () => { stop(); openAdmin(); } }, 'Administrar')),
     h('div', { class: 'flacon' }, h('div', { class: 'cap' }), h('div', { class: 'neck' }), bottle),
-    h('div', { class: 'side' }, clock, date, panel)));
-  const tick = () => { if (!alive()) return; clock.textContent = hour(Date.now()); date.textContent = dayLong(Date.now()); setTimeout(tick, 1000); };
+    h('div', { class: 'side' }, clock, date, panel, board)));
+  let minute;
+  const tick = () => {
+    if (!alive()) return;
+    const now = Date.now(); clock.textContent = hour(now); date.textContent = dayLong(now);
+    if (minute !== Math.floor(now / 60000)) { minute = Math.floor(now / 60000); fillBoard(board); }
+    setTimeout(tick, 1000);
+  };
   tick(); keepAwake();
   let hint;
   const pinButton = () => h('button', { class: 'plain', onclick: () => { stop(); pinScreen(people); } }, 'Marcar con PIN');
@@ -95,7 +101,7 @@ async function kiosk() {
 
   if (!people.length) { panel.append(h('p', { class: 'hint' }, 'Aún no hay empleados. Entra a Administrar para agregarlos.')); bottle.classList.add('off'); return; }
   idle();
-  if (!people.some(e => e.descriptors?.length)) { bottle.classList.add('off'); say('Marca tu entrada o salida con tu PIN.'); return; }
+  if (!people.some(e => e.descriptors?.length)) { bottle.classList.add('off'); say('Marca tu ingreso o salida con tu PIN.'); return; }
   say('Preparando la cámara');
   try { await face.startCamera(video); if (!alive()) return; await face.load(); }
   catch (e) { if (alive()) paused(e instanceof TypeError ? 'No se pudo cargar el reconocimiento. Conéctate a internet e inténtalo de nuevo.' : e.message, 'Reintentar'); return; }
@@ -109,7 +115,7 @@ async function kiosk() {
     if (typeof r === 'string') {
       who = null; count = 0; unknown = 0; fill(0);
       say({ none: 'Acércate y mira la cámara', many: 'Una sola persona a la vez', far: 'Acércate un poco más' }[r]);
-      if (Date.now() - lastFace > 120000) return paused('Cámara en pausa.', 'Marcar entrada o salida');
+      if (Date.now() - lastFace > 120000) return paused('Cámara en pausa.', 'Marcar ingreso o salida');
     } else {
       const m = bestMatch(r.descriptor, people);
       if (!m) { count = 0; who = null; fill(0); say(++unknown > 5 ? 'No te reconozco. Busca más luz, quítate gafas o gorra, o usa tu PIN.' : 'Mira de frente a la cámara'); }
@@ -126,6 +132,17 @@ async function kiosk() {
     await sleep(220);
   }
 }
+/** Ingresos y salidas de hoy, más los turnos de anoche que siguen abiertos. */
+async function fillBoard(board) {
+  const [es, ps] = [await db.employees(), await db.punches()], now = Date.now(), day = startOfDay(now);
+  const rows = buildShifts(ps, now).filter(s => s.day >= day || s.status === 'open').reverse();
+  const cell = p => h('td', {}, p ? hour(p.at) : '');
+  board.replaceChildren(h('h2', {}, 'Ingresos y salidas de hoy'), rows.length
+    ? h('table', {}, h('thead', {}, h('tr', {}, ['Empleado', 'Ingreso', 'Salida', 'Horas'].map(t => h('th', { scope: 'col' }, t)))),
+      h('tbody', {}, rows.map(s => h('tr', {}, h('th', { scope: 'row' }, es.find(e => e.id === s.employeeId)?.name ?? ''), cell(s.in),
+        s.status === 'open' ? h('td', { class: 'now' }, 'Trabajando') : cell(s.out), h('td', {}, s.status.startsWith('missing') ? 'Incompleto' : fmt(s.ms))))))
+    : h('p', { class: 'empty' }, 'Nadie ha marcado hoy.'));
+}
 function stop() { turn++; face.stopCamera(); }
 
 /** Muestra nombre y botones. Resuelve true si marcó. */
@@ -138,13 +155,16 @@ function ask(e, method, src, panel, alive) {
     const mark = type => async () => {
       clearTimeout(timer); panel.querySelectorAll('button').forEach(b => { b.disabled = true; });
       const at = Date.now();
-      if (last && Math.abs(at - last.at) < 60000) { message(panel, 'Ya quedó registrada', `${WORD[last.type]} a las ${hour(last.at)}`); return setTimeout(() => ok(true), 3000); }
+      if (last && Math.abs(at - last.at) < 60000) { message(panel, 'Ya quedó registrado', `${WORD[last.type]} a las ${hour(last.at)}`); return setTimeout(() => ok(true), 3000); }
       const why = [];
       if (method === 'pin') why.push('Marcó con PIN');
+      if (orphanOut(await db.punchesOf(e.id), { employeeId: e.id, type, at })) {
+        message(panel, 'No puedes marcar salida', 'Primero debes tener un ingreso. Si olvidaste marcarlo, pide al administrador que lo agregue.');
+        return setTimeout(() => ok(false), 5000);
+      }
       if (type !== next) {
-        const text = type === 'in' ? `Ya tienes una entrada sin salida, de las ${hour(last.at)}. Ese turno quedará incompleto hasta que el administrador lo corrija.` : 'No tienes una entrada abierta. La salida quedará incompleta hasta que el administrador la corrija.';
-        if (!await confirmBox(`¿Marcar ${WORD[type].toLowerCase()}?`, text, `Marcar ${WORD[type].toLowerCase()}`)) return ok(false);
-        why.push(type === 'in' ? 'Entrada sin salida anterior' : 'Salida sin entrada');
+        if (!await confirmBox('¿Marcar otro ingreso?', `Ya tienes un ingreso sin salida, de las ${hour(last.at)}. Ese turno quedará incompleto hasta que el administrador lo corrija.`, 'Marcar ingreso')) return ok(false);
+        why.push('Ingreso sin salida anterior');
       }
       if (last && last.at > at + 120000) why.push('La hora del equipo parece atrasada');
       try {
@@ -154,12 +174,14 @@ function ask(e, method, src, panel, alive) {
           const today = buildShifts(await db.punchesOf(e.id), at).filter(s => s.status === 'ok' && s.day >= startOfDay(at));
           if (today.length) extra = `Hoy llevas ${fmt(today.reduce((n, s) => n + s.ms, 0))} horas`;
         }
-        message(panel, `${WORD[type]} registrada a las ${hour(at)}`, `${e.name}${extra ? `. ${extra}` : ''}`, type);
+        const board = document.querySelector('.board'); if (board) fillBoard(board);
+        message(panel, `${DONE[type]} a las ${hour(at)}`, `${e.name}${extra ? `. ${extra}` : ''}`, type);
         setTimeout(() => ok(true), 3500);
       } catch { message(panel, 'No se guardó la marcación', 'Revisa si el equipo tiene espacio libre y vuelve a intentar.'); setTimeout(() => ok(false), 5000); }
     };
     const btn = t => h('button', { class: `mark ${t}${t === next ? '' : ' second'}`, onclick: mark(t) }, WORD[t]);
-    panel.replaceChildren(h('h1', { class: 'name' }, e.name), h('div', { class: 'marks' }, btn(next), btn(next === 'in' ? 'out' : 'in')),
+    panel.replaceChildren(h('h1', { class: 'name' }, e.name), h('div', { class: 'marks' }, btn(next), next === 'out' && btn('in')),
+      next === 'in' && h('p', { class: 'rule' }, 'Para marcar salida, primero marca tu ingreso.'),
       h('button', { class: 'quiet', onclick: () => { clearTimeout(timer); ok(false); } }, 'No soy yo'));
   });
 }
@@ -220,5 +242,10 @@ async function start() {
   db.cleanPhotos(); setInterval(db.cleanPhotos, 864e5); autoBackup(); kiosk();
 }
 offerInstall();
+// Al llegar una versión nueva, recarga solo si nadie está marcando.
+let updated = false;
+if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { updated = true; });
+setInterval(() => { if (updated && $('.kiosk') && !$('.name, .done, dialog')) location.reload(); }, 5000);
+if ('serviceWorker' in navigator) setInterval(() => navigator.serviceWorker.getRegistration().then(r => r?.update()).catch(() => {}), 36e5);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 start().catch(() => show(h('section', { class: 'sheet' }, h('h1', {}, 'No se pudieron abrir los datos'), h('p', {}, 'Cierra la navegación privada o libera espacio en el equipo, y abre la app de nuevo.'))));

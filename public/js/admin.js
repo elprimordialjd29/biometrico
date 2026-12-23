@@ -2,13 +2,13 @@ import { $, h, show, hour, dayLong, dayShort, localInput, field, form, dialog, c
 import * as db from './db.js';
 import * as face from './face.js';
 import { bestMatch, distance } from './match.js';
-import { buildShifts, period, summarize, fmt, floorMin, startOfDay, H } from './hours.js';
+import { buildShifts, orphanOut, period, summarize, fmt, floorMin, startOfDay, H } from './hours.js';
 import { hashPin } from './crypto.js';
 import { upload, pending } from './backup.js';
 import { workbook } from './xlsx.js';
 
-const WORD = { in: 'Entrada', out: 'Salida' }, METHOD = { face: 'Cara', pin: 'PIN', manual: 'Administrador' };
-const STATUS = { ok: '', open: 'Trabajando ahora', 'missing-out': 'Falta la salida', 'missing-in': 'Falta la entrada' };
+const WORD = { in: 'Ingreso', out: 'Salida' }, METHOD = { face: 'Cara', pin: 'PIN', manual: 'Administrador' };
+const STATUS = { ok: '', open: 'Trabajando ahora', 'missing-out': 'Falta la salida', 'missing-in': 'Falta el ingreso' };
 const flagged = p => p.reason && !p.reviewed && !p.voided;
 let ctx, view = { kind: 'quincena', offset: 0 }, session = 0, last = 0;
 for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { last = Date.now(); });
@@ -42,7 +42,7 @@ function today({ es, ps }) {
   const issues = shifts.filter(s => s.status.startsWith('missing') && s.day > since), flags = ps.filter(p => flagged(p)).sort((a, b) => b.at - a.at);
   const done = es.filter(e => e.active && !open.some(s => s.employeeId === e.id));
   return [h('h1', {}, dayLong(now)),
-    h('h2', {}, 'Trabajando ahora'), open.length ? h('ul', { class: 'list' }, open.map(s => h('li', {}, h('strong', {}, nameOf(es, s.employeeId)), h('span', {}, `Desde las ${hour(s.in.at)}`), h('b', {}, fmt(s.ms))))) : h('p', { class: 'empty' }, 'Nadie tiene una entrada abierta.'),
+    h('h2', {}, 'Trabajando ahora'), open.length ? h('ul', { class: 'list' }, open.map(s => h('li', {}, h('strong', {}, nameOf(es, s.employeeId)), h('span', {}, `Desde las ${hour(s.in.at)}`), h('b', {}, fmt(s.ms))))) : h('p', { class: 'empty' }, 'Nadie tiene un ingreso abierto.'),
     done.length > 0 && [h('h2', {}, 'No están trabajando'), h('ul', { class: 'list' }, done.map(e => { const t = shifts.filter(s => s.employeeId === e.id && s.day === day && s.status === 'ok'); return h('li', {}, h('strong', {}, e.name), h('span', {}, t.length ? `Salió a las ${hour(t.at(-1).out.at)}` : 'Sin turnos hoy'), h('b', {}, t.length ? fmt(t.reduce((n, s) => n + s.ms, 0)) : '')); }))],
     issues.length > 0 && [h('h2', {}, 'Turnos incompletos'), h('p', {}, 'No suman horas hasta que agregues la marcación que falta.'), h('ul', { class: 'list' }, issues.map(s => shiftRow(s, nameOf(es, s.employeeId))))],
     flags.length > 0 && [h('h2', {}, 'Por revisar'), h('ul', { class: 'list' }, flags.map(p => h('li', {}, h('strong', {}, nameOf(es, p.employeeId)), h('span', {}, `${WORD[p.type]}, ${dayShort(p.at)}, ${hour(p.at)}. ${p.reason}.`), !ctx.viewer && h('button', { class: 'plain', onclick: () => punchDialog(p) }, 'Revisar'))))],
@@ -67,7 +67,7 @@ async function punchDialog(p) {
     flagged(p) && h('button', { class: 'main wide', onclick: async () => { await db.amendPunch(p.id, { reviewed: true }, 'Revisada'); close(true); } }, 'Está bien'),
     form([field('Tipo', type), field('Fecha y hora', at), field('Motivo', note)], 'Guardar cambio', async () => {
       const t = new Date(at.value).getTime(), why = need();
-      validTime(t); await db.amendPunch(p.id, { type: type.value, at: t === floorMin(p.at) ? p.at : t, reviewed: true }, why); close(true);
+      validTime(t); await needsIn({ ...p, type: type.value, at: t }); await db.amendPunch(p.id, { type: type.value, at: t === floorMin(p.at) ? p.at : t, reviewed: true }, why); close(true);
     }, [h('button', { type: 'button', class: 'plain', onclick: () => close(false) }, 'Cancelar'),
       h('button', { type: 'button', class: 'danger', onclick: async ev => {
         if (!note.value.trim()) { note.focus(); note.placeholder = 'Escribe el motivo para anularla'; return; }
@@ -81,11 +81,15 @@ function validTime(t) {
   if (!t) throw new Error('Elige la fecha y la hora.');
   if (t > Date.now() + 60000) throw new Error('La hora no puede estar en el futuro.');
 }
+async function needsIn(punch) {
+  if (orphanOut(await db.punchesOf(punch.employeeId), punch)) throw new Error('No hay un ingreso antes de esa salida. Agrega primero el ingreso.');
+}
 async function addDialog(employeeId, type, suggested) {
   const at = h('input', { type: 'datetime-local', value: localInput(Math.min(suggested, Date.now())) }), kind = h('select', {}, Object.entries(WORD).map(([k, v]) => h('option', { value: k, selected: k === type }, v))), note = h('input', { maxLength: 120, placeholder: 'Por ejemplo: olvidó marcar' });
   if (await dialog('Agregar marcación', close => form([field('Tipo', kind), field('Fecha y hora', at), field('Motivo', note)], 'Agregar', async () => {
     const t = new Date(at.value).getTime(); validTime(t);
     if (!note.value.trim()) throw new Error('Escribe el motivo.');
+    await needsIn({ employeeId, type: kind.value, at: t });
     const p = await db.addPunch({ employeeId, type: kind.value, at: t, method: 'manual' });
     await db.amendPunch(p.id, { reviewed: true }, note.value.trim()); close(true);
   }, [h('button', { type: 'button', class: 'plain', onclick: () => close(false) }, 'Cancelar')]))) refresh();
@@ -111,7 +115,7 @@ async function excel(rows, p) {
   const notes = s => [STATUS[s.status], ...[s.in, s.out].filter(Boolean).flatMap(x => [x.reason, ...x.history.map(y => y.note).filter(n => n !== 'Revisada')])].filter(Boolean).join('. ');
   const bytes = workbook([
     { name: 'Resumen', widths: [28, 10, 14, 16, 18], rows: [['Empleado', 'Días', 'Horas', 'Horas (decimal)', 'Turnos incompletos'], ...rows.map(r => [r.employee.name, { n: r.days, style: undefined }, span(r.ms), { n: r.ms / H }, { n: r.issues }])] },
-    { name: 'Detalle', widths: [28, 13, 12, 12, 10, 16, 50], rows: [['Empleado', 'Fecha', 'Entrada', 'Salida', 'Horas', 'Horas (decimal)', 'Observaciones'], ...rows.flatMap(r => r.shifts.map(s => [r.employee.name, day(s.day), time(s.in), time(s.out), s.status === 'ok' ? span(s.ms) : '', s.status === 'ok' ? { n: s.ms / H } : '', notes(s)]))] },
+    { name: 'Detalle', widths: [28, 13, 12, 12, 10, 16, 50], rows: [['Empleado', 'Fecha', 'Ingreso', 'Salida', 'Horas', 'Horas (decimal)', 'Observaciones'], ...rows.flatMap(r => r.shifts.map(s => [r.employee.name, day(s.day), time(s.in), time(s.out), s.status === 'ok' ? span(s.ms) : '', s.status === 'ok' ? { n: s.ms / H } : '', notes(s)]))] },
   ]);
   const name = `horas-${localInput(p.from).slice(0, 10)}-al-${localInput(p.to - 1).slice(0, 10)}.xlsx`, type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   const file = new File([bytes], name, { type });

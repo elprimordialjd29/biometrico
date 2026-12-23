@@ -6,6 +6,8 @@ PIN de respaldo (marcación señalada para revisar); varios turnos al día y tur
 horas por día, semana y quincena; una salida faltante nunca inventa horas; correcciones con historial;
 clave de administrador; reporte para Excel; funciona sin internet; copia en línea; consentimiento y borrado de datos.
 
+**Agregado por el usuario:** no se registra una salida sin un ingreso abierto (tampoco el administrador); la pantalla de marcar muestra los ingresos y salidas del día.
+
 **No incluye:** sueldos, recargos ni horas extra.
 
 ## Enfoques

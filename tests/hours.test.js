@@ -16,3 +16,13 @@ test('quincenas',()=>{const d=x=>new Date(x).getDate();let q=period('quincena',t
 test('semana de lunes a domingo',()=>{const q=period('semana',t(20,5));assert.equal(new Date(q.from).getDay(),1);assert.equal(new Date(q.from).getDate(),14);assert.equal(new Date(q.to-1).getDate(),20)});
 test('resumen: terminados suman, abiertos aparte',()=>{const now=t(2,10);const s=ok([p('in',t(1,8)),p('out',t(1,12)),p('in',t(2,8))],now);const [r]=summarize(s,[{id:'a',name:'Ana'}],period('quincena',now));assert.equal(r.ms,4*H);assert.equal(r.open,true);assert.equal(r.days,1);assert.equal(r.issues,0)});
 test('siguiente acción',()=>{assert.equal(nextAction([],t(1,8)),'in');const a=[p('in',t(1,8))];assert.equal(nextAction(a,t(1,9)),'out');assert.equal(nextAction(a,t(2,9)),'in')});
+import {orphanOut} from '../public/js/hours.js';
+test('no hay salida sin ingreso',()=>{const out=(h,d=1)=>p('out',t(d,h));
+ assert.equal(orphanOut([],out(12)),true);
+ assert.equal(orphanOut([p('in',t(1,8))],out(12)),false);
+ assert.equal(orphanOut([p('in',t(1,8)),out(12)],out(13)),true);
+ assert.equal(orphanOut([p('in',t(1,8))],out(8,2)),true);
+ assert.equal(orphanOut([p('in',t(1,8),{voided:true})],out(12)),true);
+ assert.equal(orphanOut([p('in',t(1,8),{employeeId:'b'})],out(12)),true);
+ assert.equal(orphanOut([],p('in',t(1,8))),false);
+ const x=out(12);assert.equal(orphanOut([p('in',t(1,8)),x],{...x,at:t(1,11)}),false)});
