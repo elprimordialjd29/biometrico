@@ -5,3 +5,6 @@ App web instalable: un equipo con cámara reconoce a cada empleado y calcula sus
 - Publicar en Vercel: conecta un almacén Blob **privado** al proyecto. La cámara exige HTTPS.
 - En cada publicación cambia `VERSION` en `public/sw.js`.
 - Caras: `@vladmandic/face-api` (MIT). Ajuste de exigencia: `public/js/match.js`.
+
+## Copias en un servidor propio
+`servidor/instalar.sh` (Linux con systemd, como root) descarga la copia cifrada cada 15 minutos y conserva una por día durante 400 días en `/var/lib/biometrico-copias`. No abre puertos. Para quitarlo: `bash servidor/instalar.sh quitar` (conserva las copias).
