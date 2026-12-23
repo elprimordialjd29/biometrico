@@ -1,5 +1,5 @@
 // Datos del equipo (IndexedDB). Toda escritura marca que falta subir la copia.
-import { newCode } from './crypto.js';
+import { newCode, newDevice } from './crypto.js';
 const PHOTO_DAYS = 60;
 let opening;
 const wait = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
@@ -60,17 +60,18 @@ export const cleanPhotos = () => tx(['photos'], 'readwrite', async s => {
 });
 export async function setup({ shop, admin }) {
   const code = newCode();
-  await tx(['settings'], 'readwrite', s => { for (const [k, v] of Object.entries({ shop, admin, code, role: 'kiosk', changes: 1 })) s('settings').put(v, k); });
+  await tx(['settings'], 'readwrite', s => { for (const [k, v] of Object.entries({ shop, admin, code, role: 'kiosk', device: newDevice(), changes: 1 })) s('settings').put(v, k); });
   return code;
 }
+export const wipe = () => tx(['employees', 'punches', 'photos', 'settings'], 'readwrite', s => { for (const n of ['employees', 'punches', 'photos', 'settings']) s(n).clear(); });
 export async function snapshot() {
-  const [shop, admin, es, ps] = await Promise.all([getSetting('shop'), getSetting('admin'), employees(), punches()]);
-  return { version: 1, savedAt: Date.now(), shop, admin, employees: es, punches: ps };
+  const [shop, admin, user, es, ps] = await Promise.all([getSetting('shop'), getSetting('admin'), getSetting('user'), employees(), punches()]);
+  return { version: 1, savedAt: Date.now(), shop, admin, user, employees: es, punches: ps };
 }
-export const restore = (data, code, role) => tx(['employees', 'punches', 'photos', 'settings'], 'readwrite', s => {
+export const restore = (data, code, role, extra = {}) => tx(['employees', 'punches', 'photos', 'settings'], 'readwrite', s => {
   for (const n of ['employees', 'punches', 'photos', 'settings']) s(n).clear();
   // En solo consulta no se guardan caras ni PIN en el equipo.
   for (const e of data.employees) s('employees').put(role === 'viewer' ? { id: e.id, name: e.name, active: e.active, createdAt: e.createdAt } : e);
   for (const p of data.punches) s('punches').put(p);
-  for (const [k, v] of Object.entries({ shop: data.shop, admin: data.admin, code, role, changes: 0, saved: 0, savedAt: data.savedAt })) s('settings').put(v, k);
+  for (const [k, v] of Object.entries({ shop: data.shop, admin: data.admin, user: data.user, code, role, changes: 0, saved: 0, savedAt: data.savedAt, ...extra })) s('settings').put(v, k);
 });

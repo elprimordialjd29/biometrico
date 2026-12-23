@@ -6,7 +6,7 @@ import { buildShifts, orphanOut, period, summarize, fmt, floorMin, startOfDay, H
 import { hashPin } from './crypto.js';
 import { upload, pending } from './backup.js';
 import { workbook } from './xlsx.js';
-import { showLink } from './link.js';
+
 
 const WORD = { in: 'Ingreso', out: 'Salida' }, METHOD = { face: 'Cara', pin: 'PIN', manual: 'Administrador' };
 const STATUS = { ok: '', open: 'Trabajando ahora', 'missing-out': 'Falta la salida', 'missing-in': 'Falta el ingreso' };
@@ -26,31 +26,30 @@ function leave() { session++; document.querySelectorAll('dialog').forEach(d => d
 async function go(tab) {
   ctx.tab = tab;
   const tabs = ctx.viewer ? { hoy: 'Hoy', horas: 'Horas' } : { hoy: 'Hoy', horas: 'Horas', empleados: 'Empleados', ajustes: 'Ajustes' };
-  const data = { es: await db.employees(), ps: await db.punches(), savedAt: await db.getSetting('savedAt'), linked: await db.getSetting('linked') };
+  const data = { es: await db.employees(), ps: await db.punches(), savedAt: await db.getSetting('savedAt'), user: await db.getSetting('user') };
   const content = await { hoy: today, horas: report, empleados: people, ajustes: settings }[tab](data);
   show(h('section', { class: 'admin' },
     h('nav', { 'aria-label': 'Secciones' }, Object.entries(tabs).map(([k, v]) => h('button', { 'aria-current': k === tab ? 'page' : null, onclick: () => go(k) }, v)), h('button', { class: 'exit', onclick: leave }, 'Salir')),
-    ctx.viewer && h('p', { class: 'note' }, `Solo consulta. Datos del ${dayLong(data.savedAt)} a las ${hour(data.savedAt)}.`),
+    ctx.viewer && h('p', { class: 'note' }, `Solo consulta. Datos del ${dayLong(data.savedAt)} a las ${hour(data.savedAt)}. `, h('button', { class: 'quiet', onclick: ctx.change }, 'Usar este equipo como punto de registro')),
     h('div', { class: 'content' }, content)));
 }
 const refresh = () => go(ctx.tab);
 const nameOf = (es, id) => es.find(e => e.id === id)?.name ?? 'Sin nombre';
 
 // ---------- Hoy ----------
-function today({ es, ps, linked }) {
+function today({ es, ps, user }) {
   const now = Date.now(), shifts = buildShifts(ps, now), day = startOfDay(now);
   const open = shifts.filter(s => s.status === 'open'), since = now - 62 * 864e5;
   const issues = shifts.filter(s => s.status.startsWith('missing') && s.day > since), flags = ps.filter(p => flagged(p)).sort((a, b) => b.at - a.at);
   const done = es.filter(e => e.active && !open.some(s => s.employeeId === e.id));
   return [h('h1', {}, dayLong(now)),
-    !ctx.viewer && !linked && h('div', { class: 'warn' }, h('p', {}, 'Conecta tu celular. Si este equipo se daña, lo necesitas para recuperar los datos.'), h('button', { class: 'plain', onclick: connect }, 'Mostrar clave dinámica')),
+    !ctx.viewer && !user && h('div', { class: 'warn' }, h('p', {}, 'Crea tu usuario y clave. Con ellos entras desde cualquier equipo y recuperas todo si este se daña.'), h('button', { class: 'plain', onclick: ctx.account }, 'Crear usuario y clave')),
     h('h2', {}, 'Trabajando ahora'), open.length ? h('ul', { class: 'list' }, open.map(s => h('li', {}, h('strong', {}, nameOf(es, s.employeeId)), h('span', {}, `Desde las ${hour(s.in.at)}`), h('b', {}, fmt(s.ms))))) : h('p', { class: 'empty' }, 'Nadie tiene un ingreso abierto.'),
     done.length > 0 && [h('h2', {}, 'No están trabajando'), h('ul', { class: 'list' }, done.map(e => { const t = shifts.filter(s => s.employeeId === e.id && s.day === day && s.status === 'ok'); return h('li', {}, h('strong', {}, e.name), h('span', {}, t.length ? `Salió a las ${hour(t.at(-1).out.at)}` : 'Sin turnos hoy'), h('b', {}, t.length ? fmt(t.reduce((n, s) => n + s.ms, 0)) : '')); }))],
     issues.length > 0 && [h('h2', {}, 'Turnos incompletos'), h('p', {}, 'No suman horas hasta que agregues la marcación que falta.'), h('ul', { class: 'list' }, issues.map(s => shiftRow(s, nameOf(es, s.employeeId))))],
     flags.length > 0 && [h('h2', {}, 'Por revisar'), h('ul', { class: 'list' }, flags.map(p => h('li', {}, h('strong', {}, nameOf(es, p.employeeId)), h('span', {}, `${WORD[p.type]}, ${dayShort(p.at)}, ${hour(p.at)}. ${p.reason}.`), !ctx.viewer && h('button', { class: 'plain', onclick: () => punchDialog(p) }, 'Revisar'))))],
   ];
 }
-const connect = async () => { if (await showLink()) refresh(); };
 function shiftRow(s, title) {
   const p = s.in ?? s.out;
   return h('li', { class: s.status.startsWith('missing') ? 'bad' : '' }, h('strong', {}, title),
@@ -194,13 +193,13 @@ function enroll(others) {
 }
 
 // ---------- Ajustes ----------
-async function settings({ savedAt }) {
+async function settings({ savedAt, user }) {
   const status = h('p', {}, await pending() ? `Hay cambios sin copiar. ${savedAt ? `Última copia: ${dayLong(savedAt)}, ${hour(savedAt)}.` : 'Aún no hay ninguna copia en línea.'}` : `Todo está copiado. Última copia: ${dayLong(savedAt)}, ${hour(savedAt)}.`);
   const code = h('p', { class: 'code', hidden: true }, await db.getSetting('code'));
   return [h('h1', {}, 'Ajustes'), h('h2', {}, 'Copia en línea'), status, h('p', {}, 'Va cifrada y no incluye las fotos de las marcaciones, que se borran a los 60 días.'),
     h('button', { class: 'plain', onclick: async ev => { ev.target.disabled = true; if (await upload()) refresh(); else { status.textContent = 'No se pudo copiar. Revisa la conexión a internet. Los datos siguen guardados en este equipo.'; ev.target.disabled = false; } } }, 'Copiar ahora'),
-    h('h2', {}, 'Conectar otro equipo'), h('p', {}, 'Crea una clave de 6 números que vence en 5 minutos y sirve una sola vez.'), h('button', { class: 'main', onclick: connect }, 'Mostrar clave dinámica'),
-    h('h2', {}, 'Código de respaldo (opcional)'), h('p', {}, 'Es una llave permanente, por si pierdes todos los equipos conectados a la vez. No la compartas.'), code, h('button', { class: 'plain', onclick: ev => { code.hidden = !code.hidden; ev.target.textContent = code.hidden ? 'Mostrar código' : 'Ocultar código'; } }, 'Mostrar código'),
-    h('h2', {}, 'Clave de administrador'), h('button', { class: 'plain', onclick: ctx.reset }, 'Cambiar la clave'),
+    h('h2', {}, 'Usuario y clave'), h('p', {}, user ? `Tu usuario es ${user}. Con él entras desde cualquier equipo.` : 'Aún no tienes usuario. Créalo para entrar desde otros equipos.'), h('button', { class: 'plain', onclick: ctx.account }, user ? 'Cambiar usuario o clave' : 'Crear usuario y clave'),
+    h('h2', {}, 'Uso de este equipo'), h('p', {}, 'Este equipo es el punto de registro: aquí marcan los empleados.'), h('button', { class: 'plain', onclick: ctx.change }, 'Usarlo solo para ver las horas'),
+    h('h2', {}, 'Código de respaldo (opcional)'), h('p', {}, 'Sirve si olvidas la clave y no tienes otro equipo con la app. No lo compartas.'), code, h('button', { class: 'plain', onclick: ev => { code.hidden = !code.hidden; ev.target.textContent = code.hidden ? 'Mostrar código' : 'Ocultar código'; } }, 'Mostrar código'),
     h('h2', {}, 'Instalar en este equipo'), h('button', { class: 'plain', onclick: ctx.install }, 'Ver cómo se instala')];
 }

@@ -6,7 +6,7 @@
 set -Eeuo pipefail
 NAME="${NAME:-asistencia.207-180-243-127.sslip.io}" PORT=3850 C=biometrico-app IMG=biometrico
 DATA=/var/lib/biometrico ACME=/var/lib/biometrico-acme CONF=/etc/nginx/conf.d/zz-biometrico.conf
-OLD="${OLD:-https://asistencia-perfumeria.vercel.app/api/backup}" LOCAL="http://127.0.0.1:$PORT"
+LOCAL="http://127.0.0.1:$PORT"
 V6=""; [ -e /proc/net/if_inet6 ] && V6=1
 src="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 say() { printf '\n%s\n' "$*"; }
@@ -34,7 +34,7 @@ undo() {
 }
 trap undo ERR INT TERM
 
-say "1 de 4. Preparando la app"
+say "1 de 3. Preparando la app"
 if [ $had = yes ]; then docker tag $IMG:actual $IMG:previa; fi
 docker build -q -t $IMG:actual -f "$src/servidor/Dockerfile" "$src" >/dev/null
 install -d -m 700 -o 3850 -g 3850 $DATA; install -d -m 755 $ACME
@@ -43,7 +43,7 @@ run $IMG:actual
 ok=no; for _ in $(seq 20); do curl -fs -o /dev/null --max-time 2 $LOCAL/ && { ok=yes; break; }; sleep 1; done
 [ $ok = yes ] || { docker logs --tail 20 $C; false; }
 
-say "2 de 4. Certificado seguro para $NAME"
+say "2 de 3. Certificado seguro para $NAME"
 http_block() { cat <<N
 # App de asistencia (biometrico). Creado por servidor/instalar-app.sh
 server {
@@ -61,7 +61,7 @@ if [ ! -f /etc/letsencrypt/live/$NAME/fullchain.pem ]; then
   certbot certonly --webroot -w $ACME -d "$NAME" --cert-name "$NAME" --non-interactive --agree-tos --register-unsafely-without-email --deploy-hook "systemctl reload nginx"
 fi
 
-say "3 de 4. Publicando la dirección"
+say "3 de 3. Publicando la dirección"
 { http_block; cat <<N
 server {
   listen 443 ssl;
@@ -82,17 +82,4 @@ ok=no; for _ in $(seq 10); do curl -fs --max-time 4 --resolve "$NAME:443:127.0.0
 [ $ok = yes ]
 trap - ERR INT TERM; rm -f "$backup"
 
-say "4 de 4. Traer los datos que ya registraste"
-code=""; if [ -r /dev/tty ]; then read -rsp "Código de recuperación (no se verá; Enter para omitir): " code </dev/tty || true; echo; fi
-code="$(printf %s "$code" | tr a-z A-Z | tr -cd A-Z0-9)"
-if [ -z "$code" ]; then echo "Omitido. Puedes repetir este comando cuando quieras."
-elif [ ${#code} != 20 ]; then echo "El código tiene 20 letras y números. Repite el comando para intentarlo otra vez."
-else
-  id="$(printf 'biometrico:id:%s' "$code" | sha256sum | cut -d' ' -f1)"; unset code; t="$(mktemp)"; h="$(mktemp)"; echo "x-copia: $id" > "$h"
-  if [ "$(curl -s -o /dev/null -w '%{http_code}' -H @"$h" $LOCAL/api/backup)" = 200 ]; then echo "Los datos ya están en este servidor. No los reemplacé."
-  elif [ "$(curl -s --max-time 60 -o "$t" -w '%{http_code}' -H @"$h" "$OLD")" != 200 ]; then echo "No encontré una copia con ese código. En la app: Ajustes, Copiar ahora. Después repite el comando."
-  elif [ "$(curl -s -o /dev/null -w '%{http_code}' -X PUT --data-binary @"$t" -H 'content-type: application/octet-stream' -H @"$h" $LOCAL/api/backup)" = 200 ]; then echo "Datos guardados en tu servidor."
-  else echo "No se pudieron guardar los datos. Repite el comando."; fi
-  rm -f "$t" "$h"
-fi
 say "Listo: https://$NAME"

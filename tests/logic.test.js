@@ -3,7 +3,7 @@ import {writeFileSync} from 'node:fs';import {execFileSync} from 'node:child_pro
 import {bestMatch} from '../public/js/match.js';
 import {hashPin,checkPin,newCode,normalizeCode,backupId,seal,unseal} from '../public/js/crypto.js';
 import {workbook} from '../public/js/xlsx.js';
-import {handle,MAX_BYTES} from '../lib/backup-core.js';
+import {handle,MAX_BYTES,MAX_BACKUPS} from '../lib/backup-core.js';
 const v=x=>Array(128).fill(0).map((_,i)=>i?0:x);
 test('cara: reconoce, desconoce y no adivina entre parecidos',()=>{
  const es=[{id:'a',active:true,descriptors:[v(0)]},{id:'b',active:true,descriptors:[v(1)]}];
@@ -16,9 +16,9 @@ test('copia cifrada',async()=>{const c=newCode();assert.match(c,/^([A-Z2-9]{4}-)
 test('Excel abre y conserva números',()=>{const f=join(tmpdir(),'t.xlsx');writeFileSync(f,workbook([{name:'Resumen',widths:[20,10],rows:[['Nombre','Horas'],['Ñata & <Co>',{n:4.05}],['=1+1',{n:.5,style:'time'}]]}]));
  const o=execFileSync('python3',['-c',`import openpyxl,sys;s=openpyxl.load_workbook(sys.argv[1])['Resumen'];print(s['A2'].value,s['B2'].value,s['A3'].data_type,s['B3'].value)`,f]).toString().trim();assert.equal(o,'Ñata & <Co> 4.05 s 12:00:00')});
 test('servidor de copias',async()=>{const m=new Map(),store={count:async()=>m.size,has:async k=>m.has(k),get:async k=>m.get(k)??null,put:async(k,b)=>void m.set(k,b)};
- const id=i=>String(i).repeat(64),go=(method,id,body)=>handle({method,id,body},store);
+ const id=i=>String(i).padStart(64,"0"),go=(method,id,body)=>handle({method,id,body},store);
  assert.equal((await go('PUT','x',Buffer.from('a'))).status,400);assert.equal((await go('GET',id(1))).status,404);
- for(let i=1;i<6;i++)assert.equal((await go('PUT',id(i),Buffer.from('a'))).status,200);
- assert.equal((await go('PUT',id(6),Buffer.from('a'))).status,403);assert.equal((await go('PUT',id(1),Buffer.from('b'))).status,200);
+ for(let i=1;i<=MAX_BACKUPS;i++)assert.equal((await go('PUT',id(i),Buffer.from('a'))).status,200);
+ assert.equal((await go('PUT',id(MAX_BACKUPS+1),Buffer.from('a'))).status,403);assert.equal((await go('PUT',id(1),Buffer.from('b'))).status,200);
  assert.equal((await go('GET',id(1))).body.toString(),'b');assert.equal((await go('PUT',id(1),Buffer.alloc(MAX_BYTES+1))).status,413);
  assert.equal((await go('PUT',id(1),Buffer.alloc(0))).status,400);assert.equal((await go('DELETE',id(1))).status,405)});

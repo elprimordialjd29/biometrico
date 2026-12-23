@@ -3,8 +3,8 @@ import * as db from './db.js';
 import * as face from './face.js';
 import { bestMatch } from './match.js';
 import { buildShifts, nextAction, orphanOut, startOfDay, fmt } from './hours.js';
-import { checkPin, hashPin, normalizeCode } from './crypto.js';
-import { autoBackup, download, refreshViewer, resolveCode } from './backup.js';
+import { checkAccount, checkPin, cleanUser, hashPin, normalizeCode } from './crypto.js';
+import { autoBackup, becomePoint, becomeViewer, download, login, otherPoint, refreshViewer, resolveCode, saveAccount, unsent, upload } from './backup.js';
 import { showLink } from './link.js';
 import { admin } from './admin.js';
 import { installHelp, offerInstall } from './install.js';
@@ -26,48 +26,66 @@ async function guarded(key, value, saved, wrong) {
 }
 const pinInput = (extra = {}) => h('input', { type: 'password', inputMode: 'numeric', autocomplete: 'off', maxLength: 12, ...extra });
 
-// ---------- Primera vez ----------
+// ---------- Entrar ----------
+const keyInput = (ac = 'current-password') => h('input', { type: 'password', autocomplete: ac, maxLength: 64 });
+const userInput = (v = '') => h('input', { autocomplete: 'username', autocapitalize: 'none', spellcheck: false, maxLength: 40, value: v });
+const back = (fn, t = 'Atrás') => h('button', { type: 'button', class: 'plain', onclick: fn }, t);
+const same = (a, b) => { if (a.value !== b.value) throw new Error('Las dos claves no son iguales.'); };
 function welcome() {
-  show(h('section', { class: 'sheet' }, h('h1', {}, 'Control de asistencia'),
-    h('p', { class: 'lead' }, 'Los empleados marcan con la cara y las horas se calculan solas.'),
-    h('div', { class: 'stack' },
-      h('button', { class: 'main', onclick: create }, 'Configurar mi tienda'),
-      h('button', { class: 'plain', onclick: () => recover('viewer') }, 'Solo ver las horas en este equipo'),
-      h('button', { class: 'plain', onclick: () => recover('kiosk') }, 'Pasar la tienda a este equipo'),
-      h('button', { class: 'quiet', onclick: installHelp }, 'Instalar la app en este equipo'))));
-}
-function readKey(a, b) {
-  if (!/^\d{6,12}$/.test(a.value)) throw new Error('La clave debe tener entre 6 y 12 números.');
-  if (a.value !== b.value) throw new Error('Las dos claves no son iguales.');
-  return hashPin(a.value);
+  const user = userInput(), pass = keyInput();
+  show(h('section', { class: 'sheet' }, h('h1', {}, 'Control de asistencia'), form([field('Usuario', user), field('Clave', pass)], 'Entrar', async () => {
+    if (!user.value.trim() || !pass.value) throw new Error('Escribe tu usuario y tu clave.');
+    const code = await login(user.value, pass.value);
+    await db.restore(await download(code), code, 'choose', { admin: await hashPin(pass.value), user: cleanUser(user.value) }); choose();
+  }, [back(forgot, 'Olvidé la clave')]),
+  h('div', { class: 'first' }, h('p', {}, '¿Es la primera vez que usas la app?'), h('button', { class: 'plain', onclick: create }, 'Crear mi tienda'))));
 }
 function create() {
-  const shop = h('input', { maxLength: 60, autocomplete: 'organization' }), a = pinInput(), b = pinInput();
-  show(h('section', { class: 'sheet' }, h('h1', {}, 'Tu tienda'), form([
-    field('Nombre de la perfumería', shop), field('Clave de administrador', a, 'De 6 a 12 números. Con ella ves las horas y corriges marcaciones.'), field('Repite la clave', b),
-  ], 'Continuar', async () => {
+  const shop = h('input', { maxLength: 60, autocomplete: 'organization' }), user = userInput(), a = keyInput('new-password'), b = keyInput('new-password');
+  show(h('section', { class: 'sheet' }, h('h1', {}, 'Crear mi tienda'), form([field('Nombre de la perfumería', shop), field('Usuario', user, 'Por ejemplo: salma'),
+    field('Clave', a, 'Al menos 8 letras o números. Con ella entras desde cualquier equipo.'), field('Repite la clave', b)], 'Crear tienda', async () => {
     if (!shop.value.trim()) throw new Error('Escribe el nombre de la perfumería.');
-    const key = await readKey(a, b);
-    navigator.storage?.persist?.();
-    await db.setup({ shop: shop.value.trim(), admin: key }); autoBackup(); connectPhone();
-  }, [h('button', { type: 'button', class: 'plain', onclick: welcome }, 'Atrás')])));
+    checkAccount(user.value, a.value); same(a, b);
+    await db.setup({ shop: shop.value.trim(), admin: await hashPin(a.value) }); await db.setSetting('fresh', true);
+    try { await saveAccount(user.value, a.value); await upload(); } catch (e) { await db.wipe(); throw e; }
+    await db.setSetting('role', 'choose'); choose();
+  }, [back(welcome)])));
 }
-function connectPhone() {
-  show(h('section', { class: 'sheet' }, h('h1', {}, 'Conecta tu celular'),
-    h('p', { class: 'lead' }, 'Verás las horas desde el celular, y será tu respaldo: si este equipo se daña, con él recuperas todo.'),
-    h('div', { class: 'stack' },
-      h('button', { class: 'main', onclick: async () => { if (await showLink()) openAdmin('empleados'); } }, 'Mostrar clave dinámica'),
-      h('button', { class: 'plain', onclick: () => openAdmin('empleados') }, 'Lo hago después'))));
+/** Después de entrar: para qué es este equipo. */
+async function choose() {
+  turn++;
+  const err = h('p', { class: 'error', role: 'alert', hidden: true });
+  const pick = (title, text, go) => h('button', { class: 'choice', onclick: async ev => {
+    const all = [...document.querySelectorAll('.choice')]; all.forEach(x => { x.disabled = true; }); err.hidden = true;
+    try { await go(); } catch (e) { err.textContent = e.message; err.hidden = false; } finally { all.forEach(x => { x.disabled = false; }); }
+  } }, h('strong', {}, title), h('span', {}, text));
+  show(h('section', { class: 'sheet' }, h('h1', {}, '¿Para qué es este equipo?'), h('p', { class: 'lead' }, await db.getSetting('shop')),
+    h('div', { class: 'stack' }, pick('Punto de registro', 'Está en la perfumería. Aquí los empleados marcan ingreso y salida.', toPoint),
+      pick('Solo ver las horas', 'Es mi celular o mi computador. Aquí consulto, no se marca.', async () => { await becomeViewer(); navigator.storage?.persist?.(); openAdmin('horas'); })), err,
+    h('button', { class: 'quiet', onclick: signOut }, 'Salir de esta cuenta')));
 }
-function recover(role) {
-  const code = h('input', { autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, placeholder: '123 456' });
-  show(h('section', { class: 'sheet' }, h('h1', {}, role === 'viewer' ? 'Ver las horas aquí' : 'Pasar la tienda aquí'),
-    h('p', { class: 'lead' }, role === 'viewer' ? 'Este equipo mostrará las horas, pero no podrá marcar ni corregir.' : 'Desde ahora se marca solo en este equipo. Deja de usar el anterior para que las copias no se mezclen.'),
-    form([field('Clave dinámica', code, 'Son 6 números. En el equipo que ya funciona: Administrar, Ajustes, Mostrar clave dinámica. En un celular conectado, está en la pantalla de la clave.')], role === 'viewer' ? 'Ver las horas' : 'Recuperar datos', async () => {
-      const full = await resolveCode(code.value); await db.restore(await download(full), full, role);
-      navigator.storage?.persist?.(); start();
-    }, [h('button', { type: 'button', class: 'plain', onclick: welcome }, 'Atrás')])));
+async function toPoint(keep) {
+  if (await otherPoint() && !await confirmBox('Ya hay otro punto de registro', 'Si continúas, los empleados marcarán en este equipo y el otro dejará de registrar.', 'Usar este equipo')) return;
+  await becomePoint(Array.isArray(keep) ? keep : []); navigator.storage?.persist?.(); autoBackup();
+  (await db.employees()).some(e => e.active) ? kiosk() : openAdmin('empleados');
 }
+async function signOut() { await db.wipe(); welcome(); }
+/** Otro equipo tomó el puesto. Las marcaciones que no subieron no se pierden sin avisar. */
+function replacedScreen() {
+  stop();
+  const err = h('p', { class: 'error', role: 'alert', hidden: true });
+  const act = fn => async () => { err.hidden = true; try { await fn(await unsent()); } catch (e) { err.textContent = e.message; err.hidden = false; } };
+  show(h('section', { class: 'sheet' }, h('h1', {}, 'Ahora se marca en otro equipo'), h('p', { class: 'lead' }, 'Este equipo ya no es el punto de registro.'),
+    h('div', { class: 'stack' }, h('button', { class: 'main', onclick: act(async left => {
+      const names = new Map((await db.employees()).map(e => [e.id, e.name]));
+      if (left.length && !await confirmBox('Hay marcaciones sin copiar', `Anótalas y agrégalas en el punto de registro: ${left.map(p => `${names.get(p.employeeId) ?? ''}, ${WORD[p.type].toLowerCase()}, ${dayLong(p.at)}, ${hour(p.at)}`).join('; ')}.`, 'Ya las anoté')) return;
+      await becomeViewer(); openAdmin();
+    }) }, 'Solo ver las horas aquí'), h('button', { class: 'plain', onclick: act(async left => {
+      const key = keyInput();
+      if (await dialog('Clave de administrador', close => form([field('Clave', key)], 'Continuar', async () => { await adminKey(key.value); close(true); }, [back(() => close(false), 'Cancelar')]))) await toPoint(left);
+    }) }, 'Volver a marcar en este equipo')), err));
+}
+addEventListener('reemplazado', () => replacedScreen());
 
 // ---------- Marcar ----------
 async function kiosk() {
@@ -206,36 +224,60 @@ async function openAdmin(tab) {
   const viewer = await db.getSetting('role') === 'viewer';
   if (!tab) {
     const me = ++turn;
-    const key = pinInput();
+    const key = keyInput();
     show(h('section', { class: 'sheet' }, h('h1', {}, 'Administrar'), form([field('Clave de administrador', key)], 'Entrar', async () => {
-      await guarded('admin', key.value, await db.getSetting('admin'), 'La clave no es correcta.'); openAdmin(viewer ? 'horas' : 'hoy');
+      await adminKey(key.value); openAdmin(viewer ? 'horas' : 'hoy');
     }, viewer ? [] : [h('button', { type: 'button', class: 'plain', onclick: () => kiosk() }, 'Volver')]),
-    viewer ? h('button', { class: 'quiet', onclick: () => showLink() }, 'Mostrar clave dinámica') : h('button', { class: 'quiet', onclick: forgot }, 'Olvidé la clave')));
+    h('button', { class: 'quiet', onclick: viewer ? () => showLink() : forgot }, 'Olvidé la clave'), viewer && h('button', { class: 'quiet', onclick: signOut }, 'Salir de esta cuenta')));
     key.focus();
     if (!viewer) setTimeout(() => { if (me === turn) kiosk(); }, 90000);
     return;
   }
   turn++;
   if (viewer) await refreshViewer().catch(() => {});
-  admin({ tab, viewer, leave: () => { stop(); viewer ? openAdmin() : kiosk(); }, install: installHelp, reset: changeKey });
+  admin({ tab, viewer, leave: () => { stop(); viewer ? openAdmin() : kiosk(); }, install: installHelp, account: async () => { if (await accountBox()) openAdmin(tab); }, change: async () => {
+    try {
+      if (viewer) return await toPoint();
+      if (!await confirmBox('Usar solo para ver las horas', 'Los empleados ya no podrán marcar en este equipo. Tendrás que elegir otro como punto de registro.', 'Continuar')) return;
+      await becomeViewer(); openAdmin('horas');
+    } catch (e) { dialog('No se pudo cambiar', c => [h('p', {}, e.message), h('div', { class: 'row' }, h('button', { class: 'main', onclick: () => c() }, 'Cerrar'))]); }
+  } });
 }
-async function changeKey() {
-  return dialog('Cambiar la clave', close => { const a = pinInput(), b = pinInput(); return form([field('Clave nueva', a, 'De 6 a 12 números.'), field('Repite la clave', b)], 'Cambiar clave', async () => {
-    await db.setSetting('admin', await readKey(a, b)); await db.setSetting('changes', (await db.getSetting('changes') ?? 0) + 1); dispatchEvent(new Event('datos')); close(true);
-  }, [h('button', { type: 'button', class: 'plain', onclick: () => close(false) }, 'Cancelar')]); });
+/** Comprueba la clave en este equipo; si no coincide, en el servidor, por si se cambió desde otro. */
+async function adminKey(value) {
+  try { await guarded('admin', value, await db.getSetting('admin'), 'La clave no es correcta.'); } catch (e) {
+    const user = await db.getSetting('user');
+    if (!user || !e.message.startsWith('La clave')) throw e;
+    if (await login(user, value).catch(() => null) !== await db.getSetting('code')) throw e;
+    await db.setSetting('admin', await hashPin(value)); await db.setSetting('tries:admin', { n: 0, until: 0 });
+  }
 }
-function forgot() {
+async function accountBox() {
+  const saved = await db.getSetting('user');
+  return dialog(saved ? 'Cambiar usuario o clave' : 'Crear usuario y clave', close => {
+    const user = userInput(saved), a = keyInput('new-password'), b = keyInput('new-password');
+    return form([field('Usuario', user, saved ? '' : 'Por ejemplo: salma'), field('Clave nueva', a, 'Al menos 8 letras o números.'), field('Repite la clave', b)], 'Guardar', async () => {
+      same(a, b); await saveAccount(user.value, a.value); await upload(); close(true);
+    }, [back(() => close(false), 'Cancelar')]);
+  });
+}
+async function forgot() {
   turn++;
-  const code = h('input', { autocomplete: 'off', autocapitalize: 'characters' });
-  show(h('section', { class: 'sheet' }, h('h1', {}, 'Recuperar acceso'), form([field('Clave dinámica', code, 'Son 6 números. En tu celular conectado, abre la app y toca Mostrar clave dinámica.')], 'Continuar', async () => {
-    if (normalizeCode(await resolveCode(code.value)) !== normalizeCode(await db.getSetting('code'))) throw new Error('El código no es correcto.');
-    if (await changeKey()) openAdmin();
-  }, [h('button', { type: 'button', class: 'plain', onclick: () => openAdmin() }, 'Atrás')])));
+  const known = await db.getSetting('code'), code = h('input', { autocomplete: 'off', autocapitalize: 'characters', spellcheck: false });
+  show(h('section', { class: 'sheet' }, h('h1', {}, 'Olvidé la clave'), h('p', { class: 'lead' }, 'En tu celular o computador donde ves las horas, abre la app y toca Olvidé la clave. Te mostrará 6 números.'),
+    form([field('Los 6 números', code, 'También sirve el código de respaldo de Ajustes.')], 'Continuar', async () => {
+      const full = await resolveCode(code.value);
+      if (known) { if (normalizeCode(full) !== normalizeCode(known)) throw new Error('Esos números son de otra tienda.'); if (await accountBox()) openAdmin('hoy'); return; }
+      await db.restore(await download(full), full, 'choose');
+      if (await accountBox()) choose(); else signOut();
+    }, [back(() => known ? openAdmin() : welcome())])));
 }
 
 async function start() {
   const role = await db.getSetting('role');
   if (!role) return welcome();
+  if (role === 'choose') return choose();
+  if (role === 'replaced') return replacedScreen();
   if (role === 'viewer') return openAdmin();
   db.cleanPhotos(); setInterval(db.cleanPhotos, 864e5); autoBackup(); kiosk();
 }
